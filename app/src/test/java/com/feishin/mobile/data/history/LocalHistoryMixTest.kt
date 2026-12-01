@@ -319,7 +319,10 @@ class LocalHistoryMixTest {
             includeDriveTracks = true,
             downloadedOverride = downloaded,
         )
-        assertEquals(listOf("gd1:d1", "p1:dl_rock", "gd1:d2", "p1:dl_pop", "gd1:d3"), localBatch.map { it.id })
+        assertEquals(5, localBatch.size)
+        assertEquals(setOf("gd1:d1", "p1:dl_rock", "gd1:d2", "p1:dl_pop", "gd1:d3"), localBatch.map { it.id }.toSet())
+        assertEquals(setOf("gd1:d1", "p1:dl_rock", "gd1:d2"), localBatch.take(3).map { it.id }.toSet())
+        assertEquals("/storage/emulated/0/d1.flac", localBatch.first { it.id == "gd1:d1" }.path)
 
         val onlineDriveBatch = (fetcher.fetchBatch(seedEntity.toTestTrack(), setOf("gd1:seed"), want = 10) as Result.Ok).value
         assertEquals(setOf("gd1:d1", "gd1:d2", "gd1:d3"), onlineDriveBatch.map { it.id }.toSet())

@@ -2,16 +2,27 @@ package com.feishin.mobile.playback
 
 import com.feishin.mobile.core.common.Result
 import com.feishin.mobile.core.network.SyncedLyrics
+import com.feishin.mobile.data.db.LocalAlbumPlayStats
+import com.feishin.mobile.data.db.LocalPlayHistoryDao
+import com.feishin.mobile.data.db.LocalPlayHistoryEntity
+import com.feishin.mobile.data.db.LocalPlaylistDao
+import com.feishin.mobile.data.db.LocalPlaylistEntity
+import com.feishin.mobile.data.db.LocalPlaylistTrackEntity
 import com.feishin.mobile.domain.model.AlbumDetail
 import com.feishin.mobile.domain.model.ArtistDetail
 import com.feishin.mobile.domain.model.ArtistInfo
+import com.feishin.mobile.domain.model.BackendCapabilities
+import com.feishin.mobile.domain.model.BackendType
 import com.feishin.mobile.domain.model.PlaylistDetail
 import com.feishin.mobile.domain.model.SearchResults
 import com.feishin.mobile.domain.model.StarredCollection
 import com.feishin.mobile.domain.model.Track
 import com.feishin.mobile.domain.repo.MusicDataRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,6 +84,49 @@ private class RadioFakeRepo(
     override fun streamUrl(track: Track, maxBitrate: Int, format: String) = ""
     override fun coverArtUrl(coverArtId: String?, size: Int) = null
     override fun downloadUrl(track: Track) = ""
+    override fun capabilitiesFor(id: String): BackendCapabilities =
+        if (id.startsWith("gd")) BackendCapabilities.forType(BackendType.GOOGLE_DRIVE)
+        else super.capabilitiesFor(id)
+}
+
+private class FakePlaylistDao(
+    private val entries: List<LocalPlaylistTrackEntity>,
+) : LocalPlaylistDao {
+    private val emptyPlaylists = MutableStateFlow<List<LocalPlaylistEntity>>(emptyList())
+    private val emptyTracks = MutableStateFlow<List<LocalPlaylistTrackEntity>>(emptyList())
+    override fun observePlaylists(): Flow<List<LocalPlaylistEntity>> = emptyPlaylists
+    override suspend fun allPlaylists(): List<LocalPlaylistEntity> = emptyList()
+    override suspend fun playlistById(playlistId: String): LocalPlaylistEntity? = null
+    override suspend fun searchPlaylists(query: String): List<LocalPlaylistEntity> = emptyList()
+    override suspend fun upsertPlaylist(playlist: LocalPlaylistEntity) = Unit
+    override suspend fun renamePlaylist(playlistId: String, name: String, updatedAtMs: Long) = Unit
+    override suspend fun touchPlaylist(playlistId: String, updatedAtMs: Long) = Unit
+    override suspend fun deletePlaylist(playlistId: String) = Unit
+    override suspend fun tracksForPlaylist(playlistId: String): List<LocalPlaylistTrackEntity> =
+        entries.filter { it.playlistId == playlistId }
+    override fun observeTracksForPlaylist(playlistId: String): Flow<List<LocalPlaylistTrackEntity>> = emptyTracks
+    override suspend fun allTracks(): List<LocalPlaylistTrackEntity> = entries
+    override suspend fun maxPosition(playlistId: String): Int = -1
+    override suspend fun trackCount(playlistId: String): Int = entries.count { it.playlistId == playlistId }
+    override suspend fun insertTracks(tracks: List<LocalPlaylistTrackEntity>): List<Long> = emptyList()
+    override suspend fun deleteEntries(entryIds: List<Long>) = Unit
+    override suspend fun deleteByPositions(playlistId: String, positions: List<Int>) = Unit
+    override suspend fun clearPlaylistTracks(playlistId: String) = Unit
+    override suspend fun updatePosition(entryId: Long, position: Int) = Unit
+    override suspend fun playlistIdsContainingProfile(profileId: String): List<String> = emptyList()
+}
+
+private class FakeHistoryDao(
+    private val entries: List<LocalPlayHistoryEntity>,
+) : LocalPlayHistoryDao {
+    override suspend fun insert(entry: LocalPlayHistoryEntity): Long = 1L
+    override suspend fun recentForProfile(profileId: String, limit: Int): List<LocalPlayHistoryEntity> =
+        entries.filter { it.profileId == profileId }.take(limit)
+    override suspend fun recent(limit: Int): List<LocalPlayHistoryEntity> = entries.take(limit)
+    override suspend fun recentAlbumsForProfile(profileId: String, limit: Int, offset: Int): List<LocalAlbumPlayStats> = emptyList()
+    override suspend fun frequentAlbumsForProfile(profileId: String, limit: Int, offset: Int): List<LocalAlbumPlayStats> = emptyList()
+    override suspend fun clearProfile(profileId: String) = Unit
+    override suspend fun clear() = Unit
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -158,5 +212,104 @@ class RadioFetcherTest {
         assertTrue("old" !in ids)
         assertEquals(1, ids.count { it == "s1" })
         assertTrue("new" in ids)
+    }
+
+    @Test
+    fun fetchLocalBatch_derivesSimilarArtistsFromPlaylistsAndRecentHistoryWindow() = runTest {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val seedTrack = track("gd1:seed", artist = "Seed Artist", artistId = "gd1:ar:seed", genre = "Rock")
+            .copy(year = 2020, sourceProfileId = "gd1")
+        val playlistCoArtistTrack = track("gd1:pl_co", artist = "Playlist CoArtist", artistId = "gd1:ar:pl", genre = "Classical")
+            .copy(year = 1980, sourceProfileId = "gd1")
+        val historyWithinWindowTrack = track("gd1:hist_near", artist = "Session CoArtist", artistId = "gd1:ar:hist_near", genre = "Jazz")
+            .copy(year = 1975, sourceProfileId = "gd1")
+        val historyOutsideWindowTrack = track("gd1:hist_far", artist = "Stale Artist", artistId = "gd1:ar:hist_far", genre = "Jazz")
+            .copy(year = 1975, sourceProfileId = "gd1")
+        val sameGenreTrack = track("gd1:genre", artist = "Genre Band", artistId = "gd1:ar:genre", genre = "Rock")
+            .copy(year = 2020, sourceProfileId = "gd1")
+
+        val playlistDao = FakePlaylistDao(
+            listOf(
+                LocalPlaylistTrackEntity(
+                    entryId = 1L,
+                    playlistId = "local_pl:1",
+                    trackId = seedTrack.id,
+                    position = 0,
+                    trackJson = json.encodeToString(Track.serializer(), seedTrack),
+                ),
+                LocalPlaylistTrackEntity(
+                    entryId = 2L,
+                    playlistId = "local_pl:1",
+                    trackId = playlistCoArtistTrack.id,
+                    position = 1,
+                    trackJson = json.encodeToString(Track.serializer(), playlistCoArtistTrack),
+                ),
+                LocalPlaylistTrackEntity(
+                    entryId = 3L,
+                    playlistId = "local_pl:1",
+                    trackId = "broken",
+                    position = 2,
+                    trackJson = "{malformed-json",
+                ),
+            ),
+        )
+        val baseTime = 10_000_000L
+        val historyDao = FakeHistoryDao(
+            listOf(
+                LocalPlayHistoryEntity(
+                    id = 1L,
+                    trackId = seedTrack.id,
+                    profileId = "gd1",
+                    albumKey = "gd1:al:s",
+                    artistKey = "gd1:ar:seed",
+                    trackJson = json.encodeToString(Track.serializer(), seedTrack),
+                    playedAtMs = baseTime,
+                ),
+                LocalPlayHistoryEntity(
+                    id = 2L,
+                    trackId = historyWithinWindowTrack.id,
+                    profileId = "gd1",
+                    albumKey = "gd1:al:hn",
+                    artistKey = "gd1:ar:hist_near",
+                    trackJson = "",
+                    playedAtMs = baseTime + 1_800_000L, // exact +30 min boundary
+                ),
+                LocalPlayHistoryEntity(
+                    id = 3L,
+                    trackId = historyOutsideWindowTrack.id,
+                    profileId = "gd1",
+                    albumKey = "gd1:al:hf",
+                    artistKey = "gd1:ar:hist_far",
+                    trackJson = "",
+                    playedAtMs = baseTime + 1_800_001L, // 1 ms outside 30 min window
+                ),
+            ),
+        )
+
+        val fetcher = RadioFetcher.forTest(
+            repo = RadioFakeRepo(),
+            localPlaylistDao = playlistDao,
+            localPlayHistoryDao = historyDao,
+            json = json,
+        )
+        val out = fetcher.fetchLocalBatch(
+            seed = seedTrack,
+            excludeIds = emptySet(),
+            want = 10,
+            includeDriveTracks = false,
+            downloadedOverride = listOf(
+                historyOutsideWindowTrack,
+                sameGenreTrack,
+                playlistCoArtistTrack,
+                historyWithinWindowTrack,
+            ),
+        )
+
+        val ids = out.map { it.id }
+        assertEquals(4, ids.size)
+        // Tier 2 (playlist + ±30 min history co-occurring artists) rank ahead of Tier 3a (same genre), ahead of Tier 4.
+        assertEquals(setOf("gd1:pl_co", "gd1:hist_near"), ids.subList(0, 2).toSet())
+        assertEquals("gd1:genre", ids[2])
+        assertEquals("gd1:hist_far", ids[3])
     }
 }

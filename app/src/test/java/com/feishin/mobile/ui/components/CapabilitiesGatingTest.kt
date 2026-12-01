@@ -77,15 +77,17 @@ class CapabilitiesGatingTest {
         assertFalse(missingNavIds.canNavigateAlbum)
         assertFalse(missingNavIds.canNavigateArtist)
 
+        val driveCaps = BackendCapabilities.forType(BackendType.GOOGLE_DRIVE)
+        assertFalse(driveCaps.supportsRadioMix)
         val drive = resolveTrackCapabilities(
             isLocal = false,
-            caps = BackendCapabilities.forType(BackendType.GOOGLE_DRIVE),
+            caps = driveCaps,
             albumId = "gd1:al1",
             artistId = "gd1:ar1",
         )
         assertTrue(drive.canFavorite)
         assertTrue(drive.canSaveToPlaylist)
-        assertFalse(drive.canStartRadio)
+        assertTrue(drive.canStartRadio)
         assertTrue(drive.canDownload)
 
         val local = resolveTrackCapabilities(

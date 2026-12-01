@@ -155,7 +155,7 @@ internal fun resolveTrackCapabilities(
     return TrackCapabilitiesUi(
         canFavorite = isRemote,
         canSaveToPlaylist = true,
-        canStartRadio = isRemote && caps.supportsRadioMix,
+        canStartRadio = isRemote,
         canDownload = isRemote,
         canNavigateAlbum = !isLocal && !albumId.isNullOrBlank(),
         canNavigateArtist = !isLocal && !artistId.isNullOrBlank(),
@@ -569,7 +569,7 @@ private fun AlbumSheetContent(
         messenger.show("Added to queue: ${album.name}")
         onDismiss()
     })
-    if (!isLocalAlbum && caps.supportsRadioMix) {
+    if (!isLocalAlbum) {
         SheetRow("Start radio", Icons.Default.Radio, onClick = {
             // The album's first song is the seed and starts instantly.
             scope.launch {
@@ -725,7 +725,7 @@ private fun ArtistSheetContent(
     SheetRow("Play all", Icons.Default.PlayArrow, onClick = { withTracks { player.playAll(it, source = artist.name) } }, enabled = !gathering)
     SheetRow("Shuffle all", Icons.Default.Shuffle, onClick = { withTracks { player.playAll(it, shuffle = true, source = artist.name) } }, enabled = !gathering)
     SheetRow("Add all to queue", Icons.Default.QueueMusic, onClick = { withTracks { player.addAllToEnd(it) } }, enabled = !gathering)
-    if (!isLocalArtist && caps.supportsRadioMix) {
+    if (!isLocalArtist) {
         SheetRow("Start radio", Icons.Default.Radio, onClick = {
             // Seed with one of the artist's top songs; it starts instantly.
             scope.launch {

@@ -389,7 +389,9 @@ class GoogleDriveBackendTest {
     @Test
     fun `BackendCapabilities supportsServerFavorites is false for Drive and Local while LocalFavoriteDao round-trips`() = runTest {
         assertFalse(BackendCapabilities.forType(BackendType.GOOGLE_DRIVE).supportsServerFavorites)
+        assertFalse(BackendCapabilities.forType(BackendType.GOOGLE_DRIVE).supportsRadioMix)
         assertFalse(BackendCapabilities.DEVICE_LOCAL.supportsServerFavorites)
+        assertFalse(BackendCapabilities.DEVICE_LOCAL.supportsRadioMix)
         assertTrue(BackendCapabilities.forType(BackendType.NAVIDROME).supportsServerFavorites)
         assertTrue(BackendCapabilities.forType(BackendType.OPENSUBSONIC).supportsServerFavorites)
         assertTrue(BackendCapabilities.forType(BackendType.JELLYFIN).supportsServerFavorites)
