@@ -44,6 +44,7 @@ interface MusicDataRepository {
 
     suspend fun ping(): Result<Unit>
     suspend fun ping(profileId: String): Result<Unit> = ping()
+    fun clearDegradedCooldown(profileId: String? = null) = Unit
     suspend fun albumList(type: String, size: Int = 50, offset: Int = 0, genre: String? = null): Result<List<Album>>
     suspend fun artists(): Result<List<Artist>>
     suspend fun genres(): Result<List<Genre>>

@@ -99,7 +99,10 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun refresh() = load(_ui.value.selectedGenre, isManualRefresh = true)
+    fun refresh() {
+        repo.clearDegradedCooldown(null)
+        load(_ui.value.selectedGenre, isManualRefresh = true)
+    }
 
     fun selectGenre(genre: String) {
         if (genre == _ui.value.selectedGenre && !_ui.value.loading && !_ui.value.refreshing) return

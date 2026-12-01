@@ -47,7 +47,9 @@ import com.feishin.mobile.domain.repo.MusicBackend
 import com.feishin.mobile.domain.repo.MusicDataRepository
 import com.feishin.mobile.domain.repo.ProfileHealth
 import com.feishin.mobile.domain.repo.ScanStatus
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -64,6 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import retrofit2.HttpException
 
 /**
  * Multi-backend federated [MusicDataRepository] and [BackendRegistry].
@@ -84,6 +87,7 @@ class FederatedMusicRepository internal constructor(
     private val profilePreloader: (suspend () -> Unit)? = null,
     private val localPlaylists: LocalPlaylistRepository? = null,
     private val playlistEvents: dagger.Lazy<PlaylistEvents>? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : MusicDataRepository, BackendRegistry {
 
     @Inject
@@ -124,6 +128,7 @@ class FederatedMusicRepository internal constructor(
         profilePreloader = profileStore::preloadIfNeeded,
         localPlaylists = localPlaylists,
         playlistEvents = playlistEvents,
+        clock = System::currentTimeMillis,
     )
 
     private val registryLock = Any()
@@ -134,6 +139,7 @@ class FederatedMusicRepository internal constructor(
     @Volatile
     private var backendMap: Map<String, MusicBackend> = emptyMap()
     private val liveEntries = LinkedHashMap<String, Pair<ServerProfile, MusicBackend>>()
+    private val degradedUntilMs = ConcurrentHashMap<String, Long>()
 
     private val _healthState = MutableStateFlow(FederatedHealthState())
     override val healthState: StateFlow<FederatedHealthState> = _healthState.asStateFlow()
@@ -151,6 +157,7 @@ class FederatedMusicRepository internal constructor(
     private fun syncBackends(current: List<ServerProfile>) {
         if (lastSyncedProfiles === current) return
         val removedIds: Set<String>
+        val clearedIds = ArrayList<String>()
         synchronized(registryLock) {
             if (lastSyncedProfiles === current) return
             val sorted = current.sortedWith(compareBy<ServerProfile> { it.priority }.thenBy { it.id })
@@ -162,6 +169,16 @@ class FederatedMusicRepository internal constructor(
                 val backend = if (existing != null && existing.first == profile) {
                     existing.second
                 } else {
+                    if (
+                        existing != null &&
+                        (
+                            existing.first.credentials != profile.credentials ||
+                                existing.first.url != profile.url ||
+                                (!existing.first.enabled && profile.enabled)
+                            )
+                    ) {
+                        clearedIds += profile.id
+                    }
                     backendFactory(profile, scope)
                 }
                 nextEntries[profile.id] = profile to backend
@@ -172,6 +189,8 @@ class FederatedMusicRepository internal constructor(
             backendMap = nextEntries.mapValues { it.value.second }
             lastSyncedProfiles = current
         }
+        removedIds.forEach { degradedUntilMs.remove(it) }
+        clearedIds.forEach { degradedUntilMs.remove(it) }
         if (removedIds.isNotEmpty()) {
             _healthState.update { state ->
                 val remaining = state.profiles.filterKeys { it !in removedIds }
@@ -230,6 +249,13 @@ class FederatedMusicRepository internal constructor(
     private suspend fun readSettings(): SettingsStore.Settings =
         runCatching { settingsProvider() }.getOrElse { SettingsStore.Settings() }
 
+    private fun isUnfilteredSource(settings: SettingsStore.Settings): Boolean {
+        val filter = settings.librarySourceFilter.trim()
+        return filter.isBlank() ||
+            filter.equals(SOURCE_ALL, ignoreCase = true) ||
+            filter.equals(SOURCE_DEVICE, ignoreCase = true)
+    }
+
     /**
      * Resolves enabled backends matching [SettingsStore.Settings.librarySourceFilter].
      *
@@ -238,14 +264,10 @@ class FederatedMusicRepository internal constructor(
      */
     private fun matchingBackends(settings: SettingsStore.Settings): List<MusicBackend> {
         val active = enabled()
-        val filter = settings.librarySourceFilter.trim()
-        if (
-            filter.isBlank() ||
-            filter.equals(SOURCE_ALL, ignoreCase = true) ||
-            filter.equals(SOURCE_DEVICE, ignoreCase = true)
-        ) {
+        if (isUnfilteredSource(settings)) {
             return active
         }
+        val filter = settings.librarySourceFilter.trim()
         if (filter.startsWith(PREFIX_TYPE, ignoreCase = true)) {
             val typeName = filter.substring(PREFIX_TYPE.length).trim()
             return active.filter { it.profile.type.name.equals(typeName, ignoreCase = true) }
@@ -255,6 +277,47 @@ class FederatedMusicRepository internal constructor(
             return active.filter { it.profile.id == pid }
         }
         return active.filter { it.profile.id == filter }
+    }
+
+    override fun clearDegradedCooldown(profileId: String?) {
+        if (profileId == null) {
+            degradedUntilMs.clear()
+        } else {
+            degradedUntilMs.remove(profileId)
+        }
+    }
+
+    private fun isInCooldown(profileId: String, nowMs: Long = clock()): Boolean {
+        val until = degradedUntilMs[profileId] ?: return false
+        if (nowMs < until) return true
+        degradedUntilMs.remove(profileId, until)
+        return false
+    }
+
+    private fun markCooldownIfApplicable(profileId: String, message: String, cause: Throwable?) {
+        if (shouldTriggerCooldown(message, cause)) {
+            degradedUntilMs[profileId] = clock() + COOLDOWN_MS
+        }
+    }
+
+    private fun shouldTriggerCooldown(message: String, cause: Throwable?): Boolean {
+        var current = cause
+        var depth = 0
+        while (current != null && depth < 4) {
+            when (current) {
+                is HttpException -> {
+                    val code = current.code()
+                    if (code == 401 || code == 403 || code >= 500) return true
+                }
+                is IOException -> return true
+            }
+            current = current.cause
+            depth++
+        }
+        return message.contains("HTTP 401", ignoreCase = true) ||
+            message.contains("HTTP 403", ignoreCase = true) ||
+            message.contains("HTTP 5", ignoreCase = true) ||
+            message.contains("Timed out", ignoreCase = true)
     }
 
     private fun profilePriorities(backends: List<MusicBackend>): Map<String, Int> =
@@ -282,53 +345,114 @@ class FederatedMusicRepository internal constructor(
         val error: String? = null,
     )
 
+    private suspend fun <T> executeLiveCall(
+        backend: MusicBackend,
+        effectiveTimeout: Long,
+        call: suspend (MusicBackend) -> Result<T>,
+    ): BackendOutcome<T> {
+        return try {
+            when (val timed = withTimeoutOrNull(effectiveTimeout) { call(backend) }) {
+                is Result.Ok -> {
+                    degradedUntilMs.remove(backend.profile.id)
+                    recordHealthy(backend.profile)
+                    BackendOutcome(backend, timed.value)
+                }
+                is Result.Err -> {
+                    markCooldownIfApplicable(backend.profile.id, timed.message, timed.cause)
+                    recordDegraded(backend.profile, timed.message)
+                    BackendOutcome(backend, null, fromCache = false, error = timed.message)
+                }
+                null -> {
+                    val msg = "Timed out after ${effectiveTimeout}ms"
+                    markCooldownIfApplicable(backend.profile.id, msg, null)
+                    recordDegraded(backend.profile, msg)
+                    BackendOutcome(backend, null, fromCache = false, error = msg)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.message ?: "Server error"
+            markCooldownIfApplicable(backend.profile.id, msg, e)
+            recordDegraded(backend.profile, msg)
+            BackendOutcome(backend, null, fromCache = false, error = msg)
+        }
+    }
+
     private suspend fun <T> fanOut(
         backends: List<MusicBackend>,
         timeoutMs: Long,
         logicalRefreshKey: String? = null,
+        allowCrossBackendFallback: Boolean = false,
+        fallbackPredicate: (MusicBackend) -> Boolean = { true },
         isEmpty: (T) -> Boolean,
         fallbackCache: (suspend (MusicBackend) -> T?)? = null,
         call: suspend (MusicBackend) -> Result<T>,
     ): Result<List<BackendOutcome<T>>> {
         if (backends.isEmpty()) return Result.Ok(emptyList())
         val effectiveTimeout = timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
-        val outcomes = supervisorScope {
-            backends.map { backend ->
-                async {
-                    try {
-                        when (val timed = withTimeoutOrNull(effectiveTimeout) { call(backend) }) {
-                            is Result.Ok -> {
-                                recordHealthy(backend.profile)
-                                BackendOutcome(backend, timed.value)
-                            }
-                            is Result.Err -> {
-                                recordDegraded(backend.profile, timed.message)
-                                fallbackOutcome(backend, timed.message, isEmpty, fallbackCache)
-                            }
-                            null -> {
-                                val msg = "Timed out after ${effectiveTimeout}ms"
-                                recordDegraded(backend.profile, msg)
-                                fallbackOutcome(backend, msg, isEmpty, fallbackCache)
-                            }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        val msg = e.message ?: "Server error"
-                        recordDegraded(backend.profile, msg)
-                        fallbackOutcome(backend, msg, isEmpty, fallbackCache)
-                    }
+
+        // Stage 1: Execute live calls across non-cooldown targets first (never invoking fallbackCache here).
+        val activeTargets = backends.filterNot { isInCooldown(it.profile.id) }
+        val stage1Outcomes = if (activeTargets.isEmpty()) {
+            emptyList()
+        } else {
+            supervisorScope {
+                activeTargets.map { backend ->
+                    async { executeLiveCall(backend, effectiveTimeout, call) }
+                }.awaitAll()
+            }
+        }
+        val liveOutcomes = stage1Outcomes.filter { it.value != null }.toMutableList()
+        val errors = stage1Outcomes.mapNotNull { it.error }.toMutableList()
+
+        // Stage 2: Only if all Stage 1 targets failed or were in cooldown AND the source filter
+        // is unfiltered (ALL / DEVICE), retry remaining enabled non-cooldown backends by priority.
+        if (liveOutcomes.isEmpty() && allowCrossBackendFallback) {
+            val attemptedIds = backends.mapTo(HashSet(backends.size)) { it.profile.id }
+            val remaining = enabled().filter {
+                it.profile.id !in attemptedIds &&
+                    fallbackPredicate(it) &&
+                    !isInCooldown(it.profile.id)
+            }
+            for (backend in remaining) {
+                val outcome = executeLiveCall(backend, effectiveTimeout, call)
+                if (outcome.value != null) {
+                    liveOutcomes += outcome
+                    break
                 }
-            }.awaitAll()
+                outcome.error?.let { errors += it }
+            }
         }
-        val usable = outcomes.filter { it.value != null }
-        if (usable.isEmpty()) {
-            return Result.Err(outcomes.firstNotNullOfOrNull { it.error } ?: "All servers failed")
+
+        if (liveOutcomes.isNotEmpty()) {
+            return Result.Ok(liveOutcomes)
         }
-        if (logicalRefreshKey != null && usable.any { it.fromCache }) {
-            refresh.emitStale(logicalRefreshKey)
+
+        // Stage 3: Invoke fallbackCache ONLY when all live attempts failed or were skipped in cooldown.
+        if (fallbackCache != null) {
+            val cachedOutcomes = supervisorScope {
+                backends.map { backend ->
+                    async {
+                        val lastErr = errors.firstOrNull()
+                            ?: _healthState.value.profiles[backend.profile.id]?.lastError
+                            ?: "All servers failed"
+                        fallbackOutcome(backend, lastErr, isEmpty, fallbackCache)
+                    }
+                }.awaitAll()
+            }.filter { it.value != null }
+            if (cachedOutcomes.isNotEmpty()) {
+                if (logicalRefreshKey != null) {
+                    refresh.emitStale(logicalRefreshKey)
+                }
+                return Result.Ok(cachedOutcomes)
+            }
         }
-        return Result.Ok(usable)
+
+        val errMsg = errors.firstOrNull()
+            ?: backends.firstNotNullOfOrNull { _healthState.value.profiles[it.profile.id]?.lastError }
+            ?: "All servers failed"
+        return Result.Err(errMsg)
     }
 
     private suspend fun <T> fallbackOutcome(
@@ -367,7 +491,10 @@ class FederatedMusicRepository internal constructor(
         val backend = get(profileId) ?: return Result.Err("Server not found")
         val res = backend.ping()
         when (res) {
-            is Result.Ok -> recordHealthy(backend.profile)
+            is Result.Ok -> {
+                degradedUntilMs.remove(profileId)
+                recordHealthy(backend.profile)
+            }
             is Result.Err -> recordDegraded(backend.profile, res.message)
         }
         return res
@@ -388,6 +515,7 @@ class FederatedMusicRepository internal constructor(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
                 logicalRefreshKey = logicalKey,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
                 isEmpty = { it.isEmpty() },
                 fallbackCache = { it.readCachedAlbumList(type, offset, genre) },
             ) { it.albumList(type, size, offset, genre) }
@@ -395,7 +523,7 @@ class FederatedMusicRepository internal constructor(
             is Result.Err -> r
             is Result.Ok -> {
                 val lists = r.value.mapNotNull { it.value }
-                val priorities = profilePriorities(targets)
+                val priorities = profilePriorities(enabled())
                 val merged = when (type) {
                     "frequent" -> lists.flatten().sortedWith(
                         compareByDescending<Album> { it.playCount }
@@ -433,6 +561,7 @@ class FederatedMusicRepository internal constructor(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
                 logicalRefreshKey = MetadataCacheKeys.ARTISTS,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
                 isEmpty = { it.isEmpty() },
                 fallbackCache = { it.readCachedArtists() },
             ) { it.artists() }
@@ -457,6 +586,7 @@ class FederatedMusicRepository internal constructor(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
                 logicalRefreshKey = MetadataCacheKeys.GENRES,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
                 isEmpty = { it.isEmpty() },
                 fallbackCache = { it.readCachedGenres() },
             ) { it.genres() }
@@ -496,6 +626,7 @@ class FederatedMusicRepository internal constructor(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
                 logicalRefreshKey = MetadataCacheKeys.PLAYLISTS,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
                 isEmpty = { it.isEmpty() },
                 fallbackCache = { it.readCachedPlaylists() },
             ) { it.playlists() }
@@ -523,13 +654,14 @@ class FederatedMusicRepository internal constructor(
             val r = fanOut(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
                 isEmpty = { it.artists.isEmpty() && it.albums.isEmpty() && it.tracks.isEmpty() && it.playlists.isEmpty() },
             ) { it.search(query, artistCount, albumCount, songCount) }
         ) {
             is Result.Err -> if (localMatched.isNotEmpty()) Result.Ok(SearchResults(playlists = localMatched)) else r
             is Result.Ok -> {
                 val results = r.value.mapNotNull { it.value }
-                val priorities = profilePriorities(targets)
+                val priorities = profilePriorities(enabled())
                 Result.Ok(
                     SearchResults(
                         artists = interleave(results.map { it.artists }).distinctBy { it.id },
@@ -610,12 +742,13 @@ class FederatedMusicRepository internal constructor(
             val r = fanOut(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
                 isEmpty = { it.isEmpty() },
             ) { it.randomSongs(size, genre) }
         ) {
             is Result.Err -> r
             is Result.Ok -> {
-                val priorities = profilePriorities(targets)
+                val priorities = profilePriorities(enabled())
                 val merged = interleave(r.value.mapNotNull { it.value })
                 val deduped = FederatedDeduplicator.deduplicateTracks(merged, priorities)
                 Result.Ok(if (size > 0) deduped.take(size) else deduped)
@@ -645,12 +778,13 @@ class FederatedMusicRepository internal constructor(
             val r = fanOut(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
                 isEmpty = { it.isEmpty() },
             ) { it.topSongs(artist, count) }
         ) {
             is Result.Err -> r
             is Result.Ok -> {
-                val priorities = profilePriorities(targets).toMutableMap()
+                val priorities = profilePriorities(enabled()).toMutableMap()
                 if (preferredProfileId != null) {
                     priorities[preferredProfileId] = Int.MIN_VALUE / 2
                 }
@@ -685,12 +819,14 @@ class FederatedMusicRepository internal constructor(
             val r = fanOut(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
+                fallbackPredicate = { it.capabilities.supportsRadioMix },
                 isEmpty = { it.isEmpty() },
             ) { it.similarSongs(songId, artistId, count) }
         ) {
             is Result.Err -> r
             is Result.Ok -> {
-                val priorities = profilePriorities(targets)
+                val priorities = profilePriorities(enabled())
                 val deduped = FederatedDeduplicator.deduplicateTracks(
                     interleave(r.value.mapNotNull { it.value }),
                     priorities,
@@ -775,6 +911,7 @@ class FederatedMusicRepository internal constructor(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
                 logicalRefreshKey = MetadataCacheKeys.STARRED,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
                 isEmpty = { it.artists.isEmpty() && it.albums.isEmpty() && it.tracks.isEmpty() },
                 fallbackCache = { it.readCachedStarred() },
             ) { it.starred() }
@@ -782,7 +919,7 @@ class FederatedMusicRepository internal constructor(
             is Result.Err -> r
             is Result.Ok -> {
                 val collections = r.value.mapNotNull { it.value }
-                val priorities = profilePriorities(targets)
+                val priorities = profilePriorities(enabled())
                 Result.Ok(
                     StarredCollection(
                         artists = collections.flatMap { it.artists }.distinctBy { it.id },
@@ -1107,6 +1244,8 @@ class FederatedMusicRepository internal constructor(
             val r = fanOut(
                 backends = targets,
                 timeoutMs = settings.federatedTimeoutMs,
+                allowCrossBackendFallback = isUnfilteredSource(settings),
+                fallbackPredicate = { it.capabilities.supportsServerLyrics },
                 isEmpty = { it.isBlank() },
             ) { it.lyrics(artist, title) }
         ) {
@@ -1163,6 +1302,7 @@ class FederatedMusicRepository internal constructor(
         const val PREFIX_PROFILE = "PROFILE:"
         private const val MIN_TIMEOUT_MS = 2_000L
         private const val MAX_TIMEOUT_MS = 10_000L
+        private const val COOLDOWN_MS = 30_000L
 
         private fun defaultBackendFactory(
             clientFactory: BackendClientFactory,

@@ -489,6 +489,7 @@ class SettingsViewModel private constructor(
     fun testProfileConnection(profile: ServerProfile) {
         _profileTestStates.update { it + (profile.id to TestState.Testing) }
         viewModelScope.launch {
+            repo.clearDegradedCooldown(profile.id)
             val sub = profile.credentials as? ProfileCredentials.Subsonic
             if (sub != null) {
                 when (

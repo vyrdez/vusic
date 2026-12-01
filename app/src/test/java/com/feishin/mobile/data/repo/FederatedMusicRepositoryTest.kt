@@ -221,13 +221,13 @@ class FederatedMusicRepositoryTest {
 
         assertTrue(res is Result.Ok)
         val names = (res as Result.Ok).value.map { it.name }
-        assertEquals(listOf("Alpha", "Beta Cached"), names)
+        assertEquals(listOf("Alpha"), names)
 
         val health = repo.healthState.value
         assertFalse(health.profiles["p1"]!!.degraded)
         assertTrue(health.profiles["p2"]!!.degraded)
         assertTrue(health.hasDegraded)
-        assertEquals(listOf(MetadataCacheKeys.ARTISTS), staleEvents)
+        assertTrue(staleEvents.isEmpty())
     }
 
     @Test
