@@ -13,11 +13,15 @@ import com.feishin.mobile.data.auth.ProfileStore
 import com.feishin.mobile.data.db.LyricsCacheDao
 import com.feishin.mobile.data.db.LyricsCacheEntity
 import com.feishin.mobile.data.lyrics.BetterLyricsProvider
+import com.feishin.mobile.data.lyrics.BiniLyricsProvider
 import com.feishin.mobile.data.lyrics.DriveEmbeddedLyricsProvider
 import com.feishin.mobile.data.lyrics.FileTagLyricsProvider
 import com.feishin.mobile.data.lyrics.KuGouLyricsProvider
+import com.feishin.mobile.data.lyrics.LrcRedLyricsProvider
 import com.feishin.mobile.data.lyrics.LrclibLyricsProvider
-import com.feishin.mobile.data.lyrics.PaxsenixLyricsProvider
+import com.feishin.mobile.data.lyrics.LyprioLyricsProvider
+import com.feishin.mobile.data.lyrics.MusixmatchLyricsProvider
+import com.feishin.mobile.data.lyrics.UnisonLyricsProvider
 import com.feishin.mobile.data.settings.SettingsStore
 import com.feishin.mobile.domain.model.BackendType
 import com.feishin.mobile.domain.model.Track
@@ -41,7 +45,11 @@ class LyricsRepository private constructor(
     private val cache: LyricsCacheDao,
     private val lrclib: LyricsProvider,
     private val betterLyrics: LyricsProvider,
-    private val paxsenix: LyricsProvider,
+    private val unison: LyricsProvider,
+    private val biniLyrics: LyricsProvider,
+    private val lyprio: LyricsProvider,
+    private val lrcRed: LyricsProvider,
+    private val musixmatch: LyricsProvider,
     private val kugou: LyricsProvider,
     private val navidrome: LyricsProvider,
     private val jellyfin: LyricsProvider,
@@ -57,7 +65,11 @@ class LyricsRepository private constructor(
         cache: LyricsCacheDao,
         lrclib: LrclibLyricsProvider,
         betterLyrics: BetterLyricsProvider,
-        paxsenix: PaxsenixLyricsProvider,
+        unison: UnisonLyricsProvider,
+        biniLyrics: BiniLyricsProvider,
+        lyprio: LyprioLyricsProvider,
+        lrcRed: LrcRedLyricsProvider,
+        musixmatch: MusixmatchLyricsProvider,
         kugou: KuGouLyricsProvider,
         navidrome: NavidromeLyricsProvider,
         jellyfin: JellyfinLyricsProvider,
@@ -71,7 +83,11 @@ class LyricsRepository private constructor(
         cache = cache,
         lrclib = lrclib as LyricsProvider,
         betterLyrics = betterLyrics as LyricsProvider,
-        paxsenix = paxsenix as LyricsProvider,
+        unison = unison as LyricsProvider,
+        biniLyrics = biniLyrics as LyricsProvider,
+        lyprio = lyprio as LyricsProvider,
+        lrcRed = lrcRed as LyricsProvider,
+        musixmatch = musixmatch as LyricsProvider,
         kugou = kugou as LyricsProvider,
         navidrome = navidrome as LyricsProvider,
         jellyfin = jellyfin as LyricsProvider,
@@ -87,7 +103,11 @@ class LyricsRepository private constructor(
         cache: LyricsCacheDao,
         lrclib: LyricsProvider,
         betterLyrics: LyricsProvider,
-        paxsenix: LyricsProvider,
+        unison: LyricsProvider = NoopLyricsProvider,
+        biniLyrics: LyricsProvider = NoopLyricsProvider,
+        lyprio: LyricsProvider = NoopLyricsProvider,
+        lrcRed: LyricsProvider = NoopLyricsProvider,
+        musixmatch: LyricsProvider = NoopLyricsProvider,
         kugou: LyricsProvider,
         navidrome: LyricsProvider,
         jellyfin: LyricsProvider,
@@ -102,7 +122,11 @@ class LyricsRepository private constructor(
         cache = cache,
         lrclib = lrclib,
         betterLyrics = betterLyrics,
-        paxsenix = paxsenix,
+        unison = unison,
+        biniLyrics = biniLyrics,
+        lyprio = lyprio,
+        lrcRed = lrcRed,
+        musixmatch = musixmatch,
         kugou = kugou,
         navidrome = navidrome,
         jellyfin = jellyfin,
@@ -128,8 +152,8 @@ class LyricsRepository private constructor(
     /** 7-day TTL for negative cache entries ("nothing found"). */
     private val negativeTtlMs = 7 * 24 * 60 * 60 * 1000L
 
-    /** Total lookup budget per song across all providers before giving up (20s for multi-variant). */
-    private val totalLookupBudgetMs = 20_000L
+    /** Total lookup budget per song across all providers before giving up (25s for 9-provider chain). */
+    private val totalLookupBudgetMs = 25_000L
 
     /** Global mutex to ensure requests across all providers are strictly sequential. */
     private val globalLookupMutex = Mutex()
@@ -211,7 +235,11 @@ class LyricsRepository private constructor(
                         val provider: LyricsProvider = when (providerId) {
                             "LRCLIB" -> lrclib
                             "BETTER_LYRICS" -> betterLyrics
-                            "PAXSENIX" -> paxsenix
+                            "UNISON" -> unison
+                            "BINILYRICS" -> biniLyrics
+                            "LYPRIO" -> lyprio
+                            "LRC_RED" -> lrcRed
+                            "MUSIXMATCH" -> musixmatch
                             "KUGOU" -> kugou
                             "LOCAL_DATA" -> when {
                                 track.isLocal -> fileTags

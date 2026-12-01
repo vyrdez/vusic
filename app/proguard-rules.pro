@@ -40,6 +40,13 @@
 -keepclasseswithmembers class com.feishin.mobile.data.remote.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep,includedescriptorclasses class com.feishin.mobile.data.lyrics.**$$serializer { *; }
+-keepclassmembers class com.feishin.mobile.data.lyrics.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.feishin.mobile.data.lyrics.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
 
 # --- Hilt / Dagger ---
 # Generated components and @HiltViewModel constructors are resolved by Hilt.

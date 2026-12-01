@@ -38,8 +38,16 @@ enum class LyricsSource {
     LRCLIB,
     /** Fetched from BetterLyrics TTML API. */
     BETTER_LYRICS,
-    /** Paxsenix API. */
-    PAXSENIX,
+    /** Fetched from Unison crowdsourced lyrics API. */
+    UNISON,
+    /** Fetched from BiniLyrics API. */
+    BINILYRICS,
+    /** Fetched from Lyprio API. */
+    LYPRIO,
+    /** Fetched from lrc.red TTML API. */
+    LRC_RED,
+    /** Fetched from Musixmatch desktop API. */
+    MUSIXMATCH,
     /** Fetched from KuGou. */
     KUGOU,
     /** Fetched from OpenSubsonic server metadata (structuredLyrics or getLyrics). */

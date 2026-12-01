@@ -161,15 +161,32 @@ class LyricsMatchingTest {
     }
 
     @Test
-    fun `stored order is replaced by the new default before migration`() = runBlocking {
+    fun `migration strips paxsenix, preserves custom order, and enables new providers`() = runBlocking {
         val (store, dataStore) = newStore()
         dataStore.edit {
-            it[stringPreferencesKey("lyrics_provider_order")] = "LRCLIB,KUGOU"
-            it[stringPreferencesKey("lyrics_provider_enabled")] = "LRCLIB,KUGOU"
+            it[stringPreferencesKey("lyrics_provider_order")] = "LRCLIB,PAXSENIX,KUGOU"
+            it[stringPreferencesKey("lyrics_provider_enabled")] = "LRCLIB,PAXSENIX,KUGOU"
+            it[booleanPreferencesKey("lyrics_provider_order_migrated_92")] = true
         }
         val settings = store.flow.first()
-        assertEquals(SettingsStore.DEFAULT_LYRICS_PROVIDER_ORDER, settings.lyricsProviderOrder)
-        assertEquals("enabled flags must be preserved", setOf("LRCLIB", "KUGOU"), settings.lyricsProviderEnabled)
+        assertEquals(
+            listOf(
+                "LRCLIB",
+                "KUGOU",
+                "LOCAL_DATA",
+                "BETTER_LYRICS",
+                "UNISON",
+                "BINILYRICS",
+                "LYPRIO",
+                "LRC_RED",
+                "MUSIXMATCH",
+            ),
+            settings.lyricsProviderOrder,
+        )
+        assertEquals(
+            setOf("LRCLIB", "KUGOU", "UNISON", "BINILYRICS", "LYPRIO", "LRC_RED", "MUSIXMATCH"),
+            settings.lyricsProviderEnabled,
+        )
     }
 
     @Test
@@ -177,10 +194,11 @@ class LyricsMatchingTest {
         val (store, dataStore) = newStore()
         dataStore.edit {
             it[stringPreferencesKey("lyrics_provider_order")] = "KUGOU,LRCLIB"
-            it[booleanPreferencesKey("lyrics_provider_order_migrated_92")] = true
+            it[booleanPreferencesKey("lyrics_provider_order_migrated_123")] = true
         }
         assertEquals(listOf("KUGOU", "LRCLIB"), store.flow.first().lyricsProviderOrder)
         store.resetLyricsProviders()
         assertEquals(SettingsStore.DEFAULT_LYRICS_PROVIDER_ORDER, store.flow.first().lyricsProviderOrder)
+        assertEquals(SettingsStore.DEFAULT_LYRICS_PROVIDER_ENABLED, store.flow.first().lyricsProviderEnabled)
     }
 }

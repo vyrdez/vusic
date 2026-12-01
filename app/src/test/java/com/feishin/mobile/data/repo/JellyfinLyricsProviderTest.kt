@@ -326,7 +326,6 @@ class JellyfinLyricsProviderTest {
             cache = InMemoryLyricsCacheDao(),
             lrclib = fakeLrclib,
             betterLyrics = noopProvider,
-            paxsenix = noopProvider,
             kugou = noopProvider,
             navidrome = noopProvider,
             jellyfin = jellyfinProvider,

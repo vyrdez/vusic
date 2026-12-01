@@ -129,6 +129,7 @@ class SettingsStore internal constructor(
         val lyricsShowUnsynced = booleanPreferencesKey("lyrics_show_unsynced")
         val lyricsProviderOrder = stringPreferencesKey("lyrics_provider_order")
         val lyricsProviderOrderMigrated92 = booleanPreferencesKey("lyrics_provider_order_migrated_92")
+        val lyricsProviderOrderMigrated123 = booleanPreferencesKey("lyrics_provider_order_migrated_123")
         val lyricsProviderEnabled = stringPreferencesKey("lyrics_provider_enabled")
         val lyricsPreferWordByWord = booleanPreferencesKey("lyrics_prefer_word_by_word")
         val lyricsRespectAgentPositioning = booleanPreferencesKey("lyrics_respect_agent_positioning")
@@ -297,14 +298,8 @@ class SettingsStore internal constructor(
             lyricsKeepScreenOn = p[K.lyricsKeepScreenOn] ?: false,
             lyricsSyncOffsetMs = (p[K.lyricsSyncOffsetMs] ?: 0).coerceIn(-2000, 2000),
             lyricsShowUnsynced = p[K.lyricsShowUnsynced] ?: true,
-            lyricsProviderOrder = if (p[K.lyricsProviderOrderMigrated92] == true) {
-                p[K.lyricsProviderOrder]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
-                    ?: DEFAULT_LYRICS_PROVIDER_ORDER
-            } else {
-                DEFAULT_LYRICS_PROVIDER_ORDER
-            },
-            lyricsProviderEnabled = p[K.lyricsProviderEnabled]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
-                ?: DEFAULT_LYRICS_PROVIDER_ENABLED,
+            lyricsProviderOrder = resolveLyricsOrder(p),
+            lyricsProviderEnabled = resolveLyricsEnabled(p),
             lyricsPreferWordByWord = false,
             lyricsRespectAgentPositioning = p[K.lyricsRespectAgentPositioning] ?: false,
             lyricsShowIntervalIndicator = p[K.lyricsShowIntervalIndicator] ?: true,
@@ -353,8 +348,66 @@ class SettingsStore internal constructor(
         const val LAYOUT_PREFIX = "library_layout_"
         const val PLAYLIST_SORT_PREFIX = "playlist_sort_"
         val RADIO_BATCH_OPTIONS = listOf(10, 20, 30, 50)
-        val DEFAULT_LYRICS_PROVIDER_ORDER = listOf("LOCAL_DATA", "BETTER_LYRICS", "LRCLIB", "PAXSENIX", "KUGOU")
-        val DEFAULT_LYRICS_PROVIDER_ENABLED = setOf("LRCLIB", "BETTER_LYRICS", "KUGOU", "LOCAL_DATA")
+        val DEFAULT_LYRICS_PROVIDER_ORDER = listOf(
+            "LOCAL_DATA",
+            "BETTER_LYRICS",
+            "UNISON",
+            "BINILYRICS",
+            "LYPRIO",
+            "LRC_RED",
+            "MUSIXMATCH",
+            "LRCLIB",
+            "KUGOU",
+        )
+        val DEFAULT_LYRICS_PROVIDER_ENABLED = setOf(
+            "LOCAL_DATA",
+            "BETTER_LYRICS",
+            "UNISON",
+            "BINILYRICS",
+            "LYPRIO",
+            "LRC_RED",
+            "MUSIXMATCH",
+            "LRCLIB",
+            "KUGOU",
+        )
+        private val NEW_LYRICS_PROVIDER_IDS_123 = setOf(
+            "UNISON",
+            "BINILYRICS",
+            "LYPRIO",
+            "LRC_RED",
+            "MUSIXMATCH",
+        )
+
+        private fun resolveLyricsOrder(p: Preferences): List<String> {
+            val stored = p[K.lyricsProviderOrder]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() && it != "PAXSENIX" }
+                ?.distinct()
+                .orEmpty()
+            return if (p[K.lyricsProviderOrderMigrated123] == true) {
+                if (stored.isNotEmpty()) stored else DEFAULT_LYRICS_PROVIDER_ORDER
+            } else {
+                if (stored.isEmpty()) {
+                    DEFAULT_LYRICS_PROVIDER_ORDER
+                } else {
+                    stored + DEFAULT_LYRICS_PROVIDER_ORDER.filter { it !in stored }
+                }
+            }
+        }
+
+        private fun resolveLyricsEnabled(p: Preferences): Set<String> {
+            val stored = p[K.lyricsProviderEnabled]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() && it != "PAXSENIX" }
+                ?.toSet()
+            return if (p[K.lyricsProviderOrderMigrated123] == true) {
+                stored ?: DEFAULT_LYRICS_PROVIDER_ENABLED
+            } else {
+                (stored ?: DEFAULT_LYRICS_PROVIDER_ENABLED) + NEW_LYRICS_PROVIDER_IDS_123
+            }
+        }
 
         fun parseLyricsTextSizePercent(raw: String): Int {
             val clean = raw.trim().removeSuffix("%")
@@ -423,10 +476,27 @@ class SettingsStore internal constructor(
     suspend fun setLyricsSyncOffsetMs(v: Int) = edit { it[K.lyricsSyncOffsetMs] = v.coerceIn(-2000, 2000) }
     suspend fun setLyricsShowUnsynced(v: Boolean) = edit { it[K.lyricsShowUnsynced] = v }
     suspend fun setLyricsProviderOrder(order: List<String>) = edit {
-        it[K.lyricsProviderOrder] = order.joinToString(",")
+        if (it[K.lyricsProviderOrderMigrated123] != true) {
+            it[K.lyricsProviderEnabled] = resolveLyricsEnabled(it).joinToString(",")
+        }
+        it[K.lyricsProviderOrder] = order.map { id -> id.trim() }
+            .filter { id -> id.isNotEmpty() && id != "PAXSENIX" }
+            .distinct()
+            .joinToString(",")
         it[K.lyricsProviderOrderMigrated92] = true
+        it[K.lyricsProviderOrderMigrated123] = true
     }
-    suspend fun setLyricsProviderEnabled(enabled: Set<String>) = edit { it[K.lyricsProviderEnabled] = enabled.joinToString(",") }
+    suspend fun setLyricsProviderEnabled(enabled: Set<String>) = edit {
+        if (it[K.lyricsProviderOrderMigrated123] != true) {
+            it[K.lyricsProviderOrder] = resolveLyricsOrder(it).joinToString(",")
+        }
+        it[K.lyricsProviderEnabled] = enabled.map { id -> id.trim() }
+            .filter { id -> id.isNotEmpty() && id != "PAXSENIX" }
+            .toSet()
+            .joinToString(",")
+        it[K.lyricsProviderOrderMigrated92] = true
+        it[K.lyricsProviderOrderMigrated123] = true
+    }
     suspend fun setLyricsPreferWordByWord(v: Boolean) = Unit
     suspend fun setLyricsRespectAgentPositioning(v: Boolean) = edit { it[K.lyricsRespectAgentPositioning] = v }
     suspend fun setLyricsShowIntervalIndicator(v: Boolean) = edit { it[K.lyricsShowIntervalIndicator] = v }
@@ -443,6 +513,7 @@ class SettingsStore internal constructor(
         it[K.lyricsProviderOrder] = DEFAULT_LYRICS_PROVIDER_ORDER.joinToString(",")
         it[K.lyricsProviderEnabled] = DEFAULT_LYRICS_PROVIDER_ENABLED.joinToString(",")
         it[K.lyricsProviderOrderMigrated92] = true
+        it[K.lyricsProviderOrderMigrated123] = true
     }
     // Device files setters (P9-B)
     suspend fun setShowDeviceFiles(v: Boolean) = edit { it[K.showDeviceFiles] = v }

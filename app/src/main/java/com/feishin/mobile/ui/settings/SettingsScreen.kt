@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,8 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -100,8 +99,14 @@ import com.feishin.mobile.data.settings.ThemeMode
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyColumnState
 
-private enum class SettingsRoute {
-    HOME, SERVER, SERVER_EDIT, APPEARANCE, SOUND, CONNECTIVITY, STORAGE, ABOUT
+internal enum class SettingsRoute {
+    HOME, SERVER, SERVER_EDIT, APPEARANCE, LYRICS_SOURCES, SOUND, CONNECTIVITY, STORAGE, ABOUT
+}
+
+internal fun settingsBackTarget(route: SettingsRoute): SettingsRoute? = when (route) {
+    SettingsRoute.HOME, SettingsRoute.SERVER_EDIT -> null
+    SettingsRoute.LYRICS_SOURCES -> SettingsRoute.APPEARANCE
+    else -> SettingsRoute.HOME
 }
 
 @Composable
@@ -127,8 +132,8 @@ fun SettingsScreen(
         topBar.title = if (route == SettingsRoute.HOME) "Settings" else null
         topBar.alwaysShowTitle = true
     }
-    if (route != SettingsRoute.HOME && route != SettingsRoute.SERVER_EDIT) {
-        BackHandler { go(SettingsRoute.HOME, isForward = false) }
+    settingsBackTarget(route)?.let { backTarget ->
+        BackHandler { go(backTarget, isForward = false) }
     }
     // Sub-screens used to swap with a bare `when`, so the shared NavHost
     // transitions never applied and screens popped with no animation at all.
@@ -186,7 +191,44 @@ fun SettingsScreen(
                 },
             )
             SettingsRoute.APPEARANCE -> SubScreen("Appearance & Layout", onBack = { go(SettingsRoute.HOME) }) {
-                AppearanceScreen(vm)
+                AppearanceScreen(
+                    vm = vm,
+                    onOpenLyricsSources = { go(SettingsRoute.LYRICS_SOURCES, isForward = true) },
+                )
+            }
+            SettingsRoute.LYRICS_SOURCES -> {
+                val lyricsSettings by vm.store.flow.collectAsStateWithLifecycle(initialValue = null)
+                SubScreen(
+                    title = "Lyrics sources",
+                    onBack = { go(SettingsRoute.APPEARANCE, isForward = false) },
+                    scrollable = false,
+                    actions = {
+                        TextButton(
+                            onClick = vm::resetLyricsProviders,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Reset to default")
+                        }
+                    },
+                ) {
+                    val current = lyricsSettings
+                    if (current != null) {
+                        val latestEnabled by rememberUpdatedState(current.lyricsProviderEnabled)
+                        LyricsSourcesScreen(
+                            order = current.lyricsProviderOrder,
+                            enabled = current.lyricsProviderEnabled,
+                            onReorder = vm::setLyricsProviderOrder,
+                            onToggle = { id, isEnabled ->
+                                val newSet = if (isEnabled) {
+                                    latestEnabled + id
+                                } else {
+                                    latestEnabled - id
+                                }
+                                vm.setLyricsProviderEnabled(newSet)
+                            },
+                        )
+                    }
+                }
             }
             SettingsRoute.SOUND -> SubScreen("Sound & Playback", onBack = { go(SettingsRoute.HOME) }) {
                 SoundScreen(vm)
@@ -277,10 +319,11 @@ private fun ServerEditScreen(
 }
 
 @Composable
-private fun SubScreen(
+internal fun SubScreen(
     title: String,
     onBack: () -> Unit,
     scrollable: Boolean = true,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -291,7 +334,15 @@ private fun SubScreen(
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            actions()
         }
         if (scrollable) {
             Column(
@@ -701,11 +752,13 @@ private fun ServerAccountScreen(
 // ---------- Appearance & Layout ----------
 
 @Composable
-private fun AppearanceScreen(vm: SettingsViewModel) {
+private fun AppearanceScreen(
+    vm: SettingsViewModel,
+    onOpenLyricsSources: () -> Unit,
+) {
     val settings by vm.store.flow.collectAsStateWithLifecycle(initialValue = null)
     val s = settings ?: return
     var showClearLyricsConfirm by androidx.compose.runtime.remember { mutableStateOf(false) }
-    var showLyricsSourcesDialog by androidx.compose.runtime.remember { mutableStateOf(false) }
     SettingsSection("THEME")
     SettingsCard {
         ChoiceRow(
@@ -760,24 +813,17 @@ private fun AppearanceScreen(vm: SettingsViewModel) {
             description = "Search online providers using title, artist, album and duration",
         )
         val activeSourcesSummary = s.lyricsProviderOrder
+            .asSequence()
+            .distinct()
             .filter { it in s.lyricsProviderEnabled }
-            .map { id ->
-                when (id) {
-                    "LRCLIB" -> "LRCLIB"
-                    "BETTER_LYRICS" -> "BetterLyrics"
-                    "PAXSENIX" -> "Paxsenix"
-                    "KUGOU" -> "KuGou"
-                    "LOCAL_DATA" -> "Local data"
-                    else -> id
-                }
-            }
+            .map(::lyricsProviderDisplayName)
             .joinToString(", ")
             .ifEmpty { "None" }
         ActionRow(
             "Lyrics sources",
             activeSourcesSummary,
             buttonLabel = "Configure",
-            onClick = { showLyricsSourcesDialog = true },
+            onClick = onOpenLyricsSources,
         )
         val alignOptions = listOf("Left", "Center", "Right")
         ChoiceRow(
@@ -943,19 +989,6 @@ private fun AppearanceScreen(vm: SettingsViewModel) {
             dismissButton = {
                 TextButton(onClick = { showClearLyricsConfirm = false }) { Text("Cancel") }
             },
-        )
-    }
-    if (showLyricsSourcesDialog) {
-        LyricsSourcesDialog(
-            order = s.lyricsProviderOrder,
-            enabled = s.lyricsProviderEnabled,
-            onReorder = { vm.setLyricsProviderOrder(it) },
-            onToggle = { id, isEnabled ->
-                val newSet = if (isEnabled) s.lyricsProviderEnabled + id else s.lyricsProviderEnabled - id
-                vm.setLyricsProviderEnabled(newSet)
-            },
-            onReset = { vm.resetLyricsProviders() },
-            onDismiss = { showLyricsSourcesDialog = false },
         )
     }
     SettingsSection("LIBRARY LAYOUT")
@@ -1537,104 +1570,4 @@ private fun AboutScreen() {
         InfoRow("Hilt, Room, WorkManager", "Apache 2.0")
         InfoRow("Coil, OkHttp, Retrofit", "Apache 2.0 / MIT")
     }
-}
-
-@Composable
-private fun LyricsSourcesDialog(
-    order: List<String>,
-    enabled: Set<String>,
-    onReorder: (List<String>) -> Unit,
-    onToggle: (String, Boolean) -> Unit,
-    onReset: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Lyrics sources") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "Reorder priority and toggle sources. Sequential lookups fall back to the next enabled source.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VusicColors.SecondaryText,
-                )
-                order.forEachIndexed { index, id ->
-                    val isEnabled = id in enabled
-                    val title = when (id) {
-                        "LRCLIB" -> "LRCLIB"
-                        "BETTER_LYRICS" -> "BetterLyrics"
-                        "PAXSENIX" -> "Paxsenix"
-                        "KUGOU" -> "KuGou"
-                        "LOCAL_DATA" -> "Local data"
-                        else -> id
-                    }
-                    val subtitle = when (id) {
-                        "LRCLIB" -> "lrclib.net, line & word sync"
-                        "BETTER_LYRICS" -> "public TTML API, word sync"
-                        "PAXSENIX" -> "Disabled: Public endpoint is defunct and requires Apple Music track IDs"
-                        "KUGOU" -> "Unofficial, may stop working"
-                        "LOCAL_DATA" -> "Server lyrics & device file tags"
-                        else -> ""
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(VusicColors.SurfaceHigh, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                            .padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(title, style = MaterialTheme.typography.bodyMedium)
-                            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = VusicColors.SecondaryText)
-                        }
-                        IconButton(
-                            onClick = {
-                                if (index > 0) {
-                                    val mutable = order.toMutableList()
-                                    val item = mutable.removeAt(index)
-                                    mutable.add(index - 1, item)
-                                    onReorder(mutable)
-                                }
-                            },
-                            enabled = index > 0,
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move up", modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                if (index < order.lastIndex) {
-                                    val mutable = order.toMutableList()
-                                    val item = mutable.removeAt(index)
-                                    mutable.add(index + 1, item)
-                                    onReorder(mutable)
-                                }
-                            },
-                            enabled = index < order.lastIndex,
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move down", modifier = Modifier.size(20.dp))
-                        }
-                        Switch(
-                            checked = isEnabled,
-                            onCheckedChange = { onToggle(id, it) },
-                            enabled = id != "PAXSENIX",
-                            colors = VusicControlDefaults.switchColors(),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
-        },
-        dismissButton = {
-            TextButton(onClick = onReset) { Text("Reset to default") }
-        },
-    )
 }

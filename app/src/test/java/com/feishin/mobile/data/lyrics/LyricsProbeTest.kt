@@ -43,8 +43,7 @@ class LyricsProbeTest {
 
     /**
      * Counts real HTTP calls by rewriting the provider's private OkHttpClient.
-     * Providers without a client field (Paxsenix is a disabled placeholder)
-     * are left as-is and report zero requests.
+     * Providers without a client field are left as-is and report zero requests.
      */
     private fun counted(provider: LyricsProvider): Triple<LyricsProvider, () -> Int, () -> Unit> {
         var n = 0
@@ -60,10 +59,14 @@ class LyricsProbeTest {
     fun probe() {
         val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
         val base = listOf(
-            "LRCLIB" to LrclibLyricsProvider(json),
             "BETTER_LYRICS" to BetterLyricsProvider(json),
+            "UNISON" to UnisonLyricsProvider(json),
+            "BINILYRICS" to BiniLyricsProvider(json),
+            "LYPRIO" to LyprioLyricsProvider(json),
+            "LRC_RED" to LrcRedLyricsProvider(json),
+            "MUSIXMATCH" to MusixmatchLyricsProvider(json),
+            "LRCLIB" to LrclibLyricsProvider(json),
             "KUGOU" to KuGouLyricsProvider(json),
-            "PAXSENIX" to PaxsenixLyricsProvider(),
         )
         val providers = base.map { (id, p) -> val (q, count, _) = counted(p); Triple(id, q, count) }
 

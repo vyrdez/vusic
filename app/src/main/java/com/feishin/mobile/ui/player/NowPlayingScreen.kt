@@ -1274,7 +1274,11 @@ private fun SourceFooter(
     val text = when (source) {
         com.feishin.mobile.core.network.LyricsSource.LRCLIB -> "Lyrics from LRCLIB"
         com.feishin.mobile.core.network.LyricsSource.BETTER_LYRICS -> "Lyrics from BetterLyrics"
-        com.feishin.mobile.core.network.LyricsSource.PAXSENIX -> "Lyrics from Paxsenix"
+        com.feishin.mobile.core.network.LyricsSource.UNISON -> "Lyrics from Unison"
+        com.feishin.mobile.core.network.LyricsSource.BINILYRICS -> "Lyrics from BiniLyrics"
+        com.feishin.mobile.core.network.LyricsSource.LYPRIO -> "Lyrics from Lyprio"
+        com.feishin.mobile.core.network.LyricsSource.LRC_RED -> "Lyrics from lrc.red"
+        com.feishin.mobile.core.network.LyricsSource.MUSIXMATCH -> "Lyrics from Musixmatch"
         com.feishin.mobile.core.network.LyricsSource.KUGOU -> "Lyrics from KuGou"
         com.feishin.mobile.core.network.LyricsSource.SERVER_METADATA -> "Lyrics from server"
         com.feishin.mobile.core.network.LyricsSource.FILE_TAGS -> "Lyrics from file tags"
