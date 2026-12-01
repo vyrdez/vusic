@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.3
+
+### Added
+- **Multi-Account Google Drive, Auto-Fallback & Lyrics Expansion (Phase 12.3)**:
+  - **Google Drive Multi-Account & Radio (`P12.3-F`..`G`)**:
+    - Added forced account chooser for multi-account Google Drive OAuth sign-in and explicit `403` / `access_denied` UX.
+    - Unlocked `"Start radio"` for Google Drive tracks/albums/artists with 4-tier Same-Genre & Similar-Artist `OfflineRadio`, plus `"Local radio"` chip on `ServerProfileCard`.
+  - **Two-Stage Auto-Fallback Backend (`P12.3-H`)**:
+    - Added automatic fallback from `#1` to `#2` live server profiles on `401`/`403`/`5xx`/unreachable failures with a 30 s circuit-breaker cooldown (`HomeViewModel.refresh()` & Connection Test reset).
+  - **Appearance & Settings (`P12.3-I`)**:
+    - Added `"Hide mini-player in Settings"` toggle in Appearance & Layout (`NavRules`, `MiniPlayer` `forceHidden`, and `Nav` `miniClaim` sync).
+  - **9-Provider Lyrics Roster & Reorder UI (`P12.3-J`)**:
+    - Replaced defunct `Paxsenix` with a deduplicated 9-provider roster (`Local data`, `BetterLyrics`, `Unison`, `BiniLyrics`, `Lyprio`, `lrc.red`, `Musixmatch`, `LRCLIB`, `KuGou`), full-screen drag-to-reorder `Lyrics sources` (with TalkBack move actions and `"Reset to default"`), `SettingsStore` migration, and R8 `proguard-rules.pro` keep rules.
+  - **Verification**:
+    - `1165` unit tests across `149` suites, `34/34` Android instrumentation tests across 9 classes (including `AutoBrowseDeviceTest` and `Migration7To8Test`), `0` lint errors, `ServerProfileCard` Compose compiler `restartable skippable` (0 unstable params), and R8 `assembleRelease` APKs verified.
+
+### Fixed
+- **UI Polish & Animations (`P12.3-A`..`E`)**:
+  - `P12.3-A`: Unified `UiState.Empty` and `UiState.Data` rendering in Library Playlists List/Grid modes to eliminate overlap and display empty/query hints.
+  - `P12.3-B`..`D`: Fixed `ServerProfileCard` non-bouncy collapse animation (`clip = true`, conditional `animateItemModifier`), enabled long-press drag directly on collapsed server pills, and relocated `+ Add backend` to a full-width card CTA (`SettingsFullWidthActionCard`).
+  - `P12.3-E`: Fixed `LoginToggleRow` warning callout unmount snap during exit transition.
+
 ## 1.5.2
 
 ### Added

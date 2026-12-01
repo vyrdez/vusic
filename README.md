@@ -28,8 +28,7 @@ OpenSubsonic servers, with optional support for browsing and playing local devic
 gapless-capable ExoPlayer with a volume-ramp crossfade, ReplayGain (peak-limited,
 never clips), per-network quality for mobile and Wi-Fi, and a smart prefetch cache
 so transitions have no loading gap. There's a full-screen Now Playing with
-real-time synced lyrics (BetterLyrics, LRCLIB, KuGou, and local metadata; the Paxsenix
-placeholder is listed but disabled because its public endpoint is gone),
+real-time synced lyrics across a deduplicated 9-provider roster (`Local data`, `BetterLyrics`, `Unison`, `BiniLyrics`, `Lyprio`, `lrc.red`, `Musixmatch`, `LRCLIB`, `KuGou`) with full-screen drag-to-reorder `Lyrics sources` (defunct Paxsenix removed),
 a mini player you can drag to skip, clear, or open Now Playing,
 and a queue sheet with drag-reorder, swipe-to-remove, shuffle with order
 restore, save-as-playlist, radio, and undo after clearing.
@@ -52,8 +51,8 @@ switching.
 
 ### Lyrics & Privacy
 
-When online lyrics sources (BetterLyrics, LRCLIB, KuGou) are enabled, Vusic queries
-the enabled providers sequentially for synced lyrics using smart bilingual title and artist variants
+When online lyrics sources (`BetterLyrics`, `Unison`, `BiniLyrics`, `Lyprio`, `lrc.red`, `Musixmatch`, `LRCLIB`, `KuGou`) are enabled, Vusic queries
+the enabled providers sequentially (configurable via full-screen drag-to-reorder `Lyrics sources`) for synced lyrics using smart bilingual title and artist variants
 with duration-first matching (±3 s). A single global "Romanize lyrics" setting provides on-device
 word-spaced Hepburn transliteration for Japanese (via Kuromoji IPADIC morphological analysis with word-joining rules)
 without macrons, plus Revised Romanization for Korean and Pinyin for Chinese.
@@ -201,10 +200,9 @@ A few choices worth calling out:
 
 Settings is a single list of six sub-screens:
 
-- **Server & Account** — server URL, username, password, change-server and
-  logout (with a choice of whether downloads are kept).
+- **Server & Account** — multi-profile server management (Navidrome, OpenSubsonic, Jellyfin, Google Drive), two-stage auto-fallback with 30 s circuit-breaker cooldown, change-server and logout (with a choice of whether downloads are kept).
 - **Appearance & Layout** — theme (System/Dark/Light, live), Dynamic Now Playing
-  colour, lyrics display & sources, per-tab grid/list layout, per-tab sort order.
+  colour, `"Hide mini-player in Settings"` toggle, lyrics display & sources, per-tab grid/list layout, per-tab sort order.
 - **Sound & Playback** — bitrate and format per network, crossfade, ReplayGain,
   gapless, headphone/volume/focus behaviour, playback cache size, mix & radio length.
 - **Connectivity** — allow self-signed certificates, test connection, mobile
