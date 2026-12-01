@@ -1,7 +1,9 @@
 package com.feishin.mobile.ui.login
 
+import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.SharedPreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModel
@@ -32,8 +34,14 @@ import com.feishin.mobile.data.db.LocalPlayHistoryEntity
 import com.feishin.mobile.data.remote.CleartextGuardInterceptor
 import com.feishin.mobile.data.remote.ProfileAuthInterceptor
 import com.feishin.mobile.data.remote.ProfileTrustManager
+import com.feishin.mobile.data.remote.drive.DriveAuthCoordinator
 import com.feishin.mobile.data.remote.drive.DriveAuthResult
 import com.feishin.mobile.data.settings.SettingsStore
+import com.google.android.gms.auth.api.identity.AuthorizationClient
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
+import java.lang.reflect.Proxy
 import com.feishin.mobile.domain.model.Album
 import com.feishin.mobile.domain.model.AlbumDetail
 import com.feishin.mobile.domain.model.Artist
@@ -620,6 +628,119 @@ class LoginViewModelTest {
             "Connection OK · Google Drive (alice@gmail.com)",
             (vm.ui.value.banner as ConnectionBannerState.Success).message,
         )
+    }
+
+    @Test
+    fun driveAuthAccessDenied403_mapsToOAuthTestingBanner_andDoesNotMisclassifyNetworkErrors() = runBlocking {
+        val settings = newSettings()
+        val harness = newAuthHarness(settings)
+        val vm = track(
+            LoginViewModel.forTest(
+                auth = harness.auth,
+                settings = settings,
+                backendFactory = harness.backendFactory,
+                probeRegistry = harness.probeRegistry,
+            ),
+        )
+
+        assertFalse(LoginViewModel.isConsentDeniedMessage("Error 403: access_denied"))
+        assertFalse(LoginViewModel.isConsentDeniedMessage("access_denied"))
+        assertFalse(LoginViewModel.isConsentDeniedMessage("HTTP 403"))
+        assertTrue(LoginViewModel.isOAuthAccessBlockedMessage("Error 403: access_denied"))
+        assertTrue(LoginViewModel.isOAuthAccessBlockedMessage("HTTP 403"))
+        assertTrue(LoginViewModel.isConsentDeniedMessage("Access denied"))
+
+        val expectedOAuthBanner =
+            "Access blocked by Google OAuth (Testing mode or user cap). Publish the app or add this email under Test Users in Google Cloud Console."
+        assertEquals(expectedOAuthBanner, LoginViewModel.DRIVE_OAUTH_ACCESS_BLOCKED_ERROR)
+
+        vm.handleDriveAuthResult(DriveAuthResult.Error("Error 403: access_denied"), fromResolution = true)
+        assertEquals(
+            expectedOAuthBanner,
+            (vm.ui.value.banner as ConnectionBannerState.Error).message,
+        )
+
+        vm.handleDriveAuthResult(DriveAuthResult.Error("HTTP 403"), fromResolution = false)
+        assertEquals(
+            expectedOAuthBanner,
+            (vm.ui.value.banner as ConnectionBannerState.Error).message,
+        )
+
+        // Non-403 resolution failure (e.g., network error) must NOT be overridden to consent denial.
+        vm.handleDriveAuthResult(
+            DriveAuthResult.Error("Network error while authorizing Google Drive."),
+            fromResolution = true,
+        )
+        assertEquals(
+            "Network error while authorizing Google Drive.",
+            (vm.ui.value.banner as ConnectionBannerState.Error).message,
+        )
+    }
+
+    @Test
+    fun driveResolutionResult_skipsLegacyOn403AndCancel_whilePreservingLegacyFallbackOnInternalError() = runBlocking {
+        val settings = newSettings()
+        val harness = newAuthHarness(settings)
+        val legacyCalls = AtomicInteger(0)
+        var intentException: Exception? = null
+        val fakeClient = Proxy.newProxyInstance(
+            AuthorizationClient::class.java.classLoader,
+            arrayOf(AuthorizationClient::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getAuthorizationResultFromIntent" -> {
+                    throw intentException ?: IllegalStateException("no exception configured")
+                }
+                else -> null
+            }
+        } as AuthorizationClient
+
+        val coordinator = DriveAuthCoordinator(
+            appContext = stubContext(),
+            authorizationClientProvider = { fakeClient },
+            webClientIdProvider = { "test-web-client" },
+            tokenClearer = { _, _ -> },
+            legacyTokenFetcher = { _, _ ->
+                legacyCalls.incrementAndGet()
+                "tok-legacy-user1"
+            },
+        )
+        val vm = track(
+            LoginViewModel.forTest(
+                auth = harness.auth,
+                settings = settings,
+                driveAuthCoordinator = coordinator,
+                backendFactory = harness.backendFactory,
+                probeRegistry = harness.probeRegistry,
+            ),
+        )
+
+        // 1. Explicit 403 / access_denied from resolution skips authorizeLegacy and shows OAuth Testing/cap banner.
+        intentException = ApiException(Status(CommonStatusCodes.INTERNAL_ERROR, "403: access_denied"))
+        vm.onDriveResolutionResult(Activity.RESULT_OK, Intent(), "user2@gmail.com")
+        awaitSuspendCondition { vm.ui.value.banner is ConnectionBannerState.Error }
+        assertEquals(0, legacyCalls.get())
+        assertEquals(
+            LoginViewModel.DRIVE_OAUTH_ACCESS_BLOCKED_ERROR,
+            (vm.ui.value.banner as ConnectionBannerState.Error).message,
+        )
+
+        // 2. User cancel skips authorizeLegacy and shows cancelled banner.
+        vm.onDriveResolutionResult(Activity.RESULT_CANCELED, null, "user2@gmail.com")
+        awaitSuspendCondition { vm.ui.value.banner is ConnectionBannerState.Info }
+        assertEquals(0, legacyCalls.get())
+        assertEquals(
+            ConnectionBannerState.Info("Google sign-in cancelled"),
+            vm.ui.value.banner,
+        )
+
+        // 3. Non-403 INTERNAL_ERROR (GMS 23.18.18 reauth quirk) still falls back to authorizeLegacy.
+        intentException = ApiException(Status(CommonStatusCodes.INTERNAL_ERROR))
+        vm.onDriveResolutionResult(Activity.RESULT_OK, Intent(), "user1@gmail.com")
+        awaitSuspendCondition { vm.driveState.value.accessToken == "tok-legacy-user1" }
+        assertEquals(1, legacyCalls.get())
+        assertEquals("user1@gmail.com", vm.driveState.value.accountEmail)
+        assertEquals(ConnectionBannerState.Idle, vm.ui.value.banner)
     }
 
     @Test

@@ -453,6 +453,7 @@ class AuthRepository private constructor(
         rootFolderName: String? = null,
         existingProfileId: String? = null,
     ): Result<ConnectionResult> = withContext(Dispatchers.IO) {
+        profileStore.preloadIfNeeded()
         val probed = probeGoogleDrive(
             url = BackendClientFactory.GOOGLE_DRIVE_BASE_URL,
             email = email,

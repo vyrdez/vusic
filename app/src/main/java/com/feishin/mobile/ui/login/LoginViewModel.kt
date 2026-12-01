@@ -188,6 +188,8 @@ class LoginViewModel private constructor(
 
     fun signInWithGoogle(activityContext: Context) {
         activeJob?.cancel()
+        accountPickerPending = false
+        legacyConsentPending = false
         activeJob = viewModelScope.launch {
             _ui.value = LoginUi(
                 busy = true,
@@ -197,7 +199,7 @@ class LoginViewModel private constructor(
             )
             val coordinator = driveDeps.driveAuthCoordinator
             val result = if (coordinator != null) {
-                coordinator.signInAndAuthorize(activityContext)
+                coordinator.signInAndAuthorize(activityContext, forceAccountPicker = true)
             } else {
                 DriveAuthResult.Unavailable("Google Sign-In is unavailable.")
             }
@@ -205,6 +207,7 @@ class LoginViewModel private constructor(
         }
     }
 
+    private var accountPickerPending = false
     private var legacyConsentPending = false
 
     fun onDriveResolutionResult(
@@ -218,6 +221,35 @@ class LoginViewModel private constructor(
             return
         }
         viewModelScope.launch {
+            if (accountPickerPending) {
+                accountPickerPending = false
+                if (resultCode != Activity.RESULT_OK || data == null) {
+                    handleDriveAuthResult(DriveAuthResult.Cancelled, fromResolution = false)
+                    return@launch
+                }
+                val pickedEmail = coordinator.extractAccountPickerEmail(data)
+                if (pickedEmail.isNullOrBlank()) {
+                    handleDriveAuthResult(
+                        DriveAuthResult.Error("No Google account was selected."),
+                        fromResolution = false,
+                    )
+                    return@launch
+                }
+                val authResult = coordinator.authorizeAccount(pickedEmail)
+                if (authResult is DriveAuthResult.Error && !isOAuthAccessBlockedMessage(authResult.message)) {
+                    when (val legacy = coordinator.authorizeLegacy(pickedEmail)) {
+                        is DriveAuthResult.Authorized -> handleDriveAuthResult(legacy, fromResolution = false)
+                        is DriveAuthResult.ResolutionRequired -> {
+                            legacyConsentPending = true
+                            handleDriveAuthResult(legacy, fromResolution = false)
+                        }
+                        else -> handleDriveAuthResult(authResult, fromResolution = false)
+                    }
+                } else {
+                    handleDriveAuthResult(authResult, fromResolution = false)
+                }
+                return@launch
+            }
             if (legacyConsentPending) {
                 legacyConsentPending = false
                 val retried = if (resultCode == Activity.RESULT_OK) {
@@ -248,6 +280,15 @@ class LoginViewModel private constructor(
                     return@launch
                 }
             }
+            // Skip legacy fallback when the user cancelled, Play Services is unavailable,
+            // or Google OAuth explicitly blocked access (403 / access_denied).
+            if (primary is DriveAuthResult.Cancelled ||
+                primary is DriveAuthResult.Unavailable ||
+                (primary is DriveAuthResult.Error && isOAuthAccessBlockedMessage(primary.message))
+            ) {
+                handleDriveAuthResult(primary, fromResolution = true)
+                return@launch
+            }
             // Older Play Services can fail the Authorization UI (reauth INTERNAL_ERROR); retry
             // with the legacy token API for the account the user just picked.
             val legacy = coordinator.authorizeLegacy(fallbackEmail)
@@ -264,7 +305,7 @@ class LoginViewModel private constructor(
 
     internal fun handleDriveAuthResult(
         result: DriveAuthResult,
-        fromResolution: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") fromResolution: Boolean = false,
     ) {
         when (result) {
             is DriveAuthResult.Authorized -> {
@@ -288,6 +329,7 @@ class LoginViewModel private constructor(
             }
 
             is DriveAuthResult.ResolutionRequired -> {
+                accountPickerPending = result.isAccountPicker
                 _ui.value = LoginUi(
                     busy = true,
                     activeAction = LoginAction.NONE,
@@ -318,11 +360,10 @@ class LoginViewModel private constructor(
             }
 
             is DriveAuthResult.Error -> {
-                val isConsentError = fromResolution || isConsentDeniedMessage(result.message)
-                val message = if (isConsentError) {
-                    DRIVE_CONSENT_DENIED_ERROR
-                } else {
-                    result.message.ifBlank { DRIVE_UNAVAILABLE_ERROR }
+                val message = when {
+                    isOAuthAccessBlockedMessage(result.message) -> DRIVE_OAUTH_ACCESS_BLOCKED_ERROR
+                    isConsentDeniedMessage(result.message) -> DRIVE_CONSENT_DENIED_ERROR
+                    else -> result.message.ifBlank { DRIVE_UNAVAILABLE_ERROR }
                 }
                 _ui.value = errorUi(
                     message = message,
@@ -989,6 +1030,8 @@ class LoginViewModel private constructor(
             "Google Sign-In is not configured or Play Services is unavailable."
         const val DRIVE_CONSENT_DENIED_ERROR =
             "Vusic needs read-only access to your Drive to play your music."
+        const val DRIVE_OAUTH_ACCESS_BLOCKED_ERROR =
+            "Access blocked by Google OAuth (Testing mode or user cap). Publish the app or add this email under Test Users in Google Cloud Console."
         const val DRIVE_SIGN_IN_FIRST_SNACKBAR = "Sign in with Google first"
         const val DRIVE_INCOMPLETE_FOLDER_SNACKBAR =
             "Choose a Music folder or turn on \"Scan all audio files\""
@@ -1035,12 +1078,15 @@ class LoginViewModel private constructor(
             editMode = editMode,
         ) && (!driveRootFolderId.isNullOrBlank() || scanAllAudio)
 
-        private fun isConsentDeniedMessage(message: String): Boolean {
+        internal fun isOAuthAccessBlockedMessage(message: String): Boolean {
             val lower = message.lowercase()
-            return lower.contains("consent") ||
-                lower.contains("denied") ||
-                lower.contains("access_denied") ||
-                lower.contains("403")
+            return lower.contains("access_denied") || lower.contains("403")
+        }
+
+        internal fun isConsentDeniedMessage(message: String): Boolean {
+            if (isOAuthAccessBlockedMessage(message)) return false
+            val lower = message.lowercase()
+            return lower.contains("consent") || lower.contains("denied")
         }
 
         internal fun formatSuccessBanner(result: ConnectionResult): String =
