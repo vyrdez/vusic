@@ -3,10 +3,13 @@ package com.feishin.mobile.ui.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -311,6 +315,7 @@ class ServerProfileCardTest {
         composeRule.onNodeWithText("Last index").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Local playlists").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Local favorites").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Local radio").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("No scrobbling").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Raw stream").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Re-index").performScrollTo().assertIsDisplayed()
@@ -368,5 +373,69 @@ class ServerProfileCardTest {
             backendType = BackendType.GOOGLE_DRIVE,
         )
         assertEquals("Offline", offline.label)
+    }
+
+    @Test
+    fun expandedToolbar_removesDragGrip_retainsMoveUpAndMoveDownControls() {
+        var moveUpClicks = 0
+        var moveDownClicks = 0
+        composeRule.setContent {
+            FeishinTheme(dark = true) {
+                ServerProfileCard(
+                    ui = sampleUi(name = "Middle Server"),
+                    rank = 2,
+                    expanded = true,
+                    onToggleExpanded = {},
+                    isDragging = false,
+                    dragHandleModifier = Modifier.testTag("collapsed-drag-handle"),
+                    canMoveUp = true,
+                    canMoveDown = true,
+                    status = ProfileStatusUi(ProfileStatusTone.HEALTHY, "Healthy"),
+                    isTesting = false,
+                    scanUi = ProfileScanUi(isScanning = false, sublabel = "Ready to scan", canScan = true),
+                    onMoveUp = { moveUpClicks++ },
+                    onMoveDown = { moveDownClicks++ },
+                    onToggleEnabled = {},
+                    onEdit = {},
+                    onTestConnection = {},
+                    onScan = {},
+                    onCopyEndpoint = {},
+                    onRequestRemove = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Drag to reorder Middle Server").assertDoesNotExist()
+        composeRule.onNodeWithTag("collapsed-drag-handle").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Move Middle Server up").performClick()
+        composeRule.onNodeWithContentDescription("Move Middle Server down").performClick()
+        assertEquals(1, moveUpClicks)
+        assertEquals(1, moveDownClicks)
+    }
+
+    @Test
+    fun fullWidthActionCard_rendersAddBackend_andRespectsEnabledState() {
+        var clicks = 0
+        var enabled by mutableStateOf(true)
+        composeRule.setContent {
+            FeishinTheme(dark = true) {
+                SettingsFullWidthActionCard(
+                    label = "Add backend",
+                    icon = Icons.Default.Add,
+                    onClick = { clicks++ },
+                    enabled = enabled,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Add backend").assertIsDisplayed()
+        composeRule.onNodeWithText("Add backend").performClick()
+        assertEquals(1, clicks)
+
+        enabled = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Add backend").assertIsNotEnabled()
+        composeRule.onNodeWithText("Add backend").performClick()
+        assertEquals(1, clicks)
     }
 }

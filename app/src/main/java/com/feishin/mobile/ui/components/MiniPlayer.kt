@@ -354,6 +354,7 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     bgStyle: BackgroundStyle = BackgroundStyle.DEFAULT,
+    forceHidden: Boolean = false,
     onQueueCleared: (PlayerManager.ClearedQueue) -> Unit = {},
     /** Reported whenever the card's visibility flips (queue gains/loses its first item). */
     onVisibleChanged: (Boolean) -> Unit = {},
@@ -369,11 +370,12 @@ fun MiniPlayer(
     // NOTE: position/duration are deliberately NOT collected as state. The
     // ring below samples them at ~4Hz in a coroutine and draws in the draw
     // phase, so position ticks never recompose the card.
-    // Hidden when the queue is empty: zero height, so the content area gets its
+    // Hidden when the queue is empty or force-hidden (e.g. while browsing
+    // Settings when configured): zero height, so the content area gets its
     // bottom padding back. (NavRules.shouldShowMiniPlayer documents the same
     // rule for tests; the inline check here avoids a ui.components ->
     // ui.navigation edge, since navigation already depends on components.)
-    val visible = queue.isNotEmpty() && current != null
+    val visible = !forceHidden && queue.isNotEmpty() && current != null
     // 1 = fully present, 0 = gone. Animated so the card slides and the list's
     // bottom padding shrinks with it instead of popping.
     val enter = remember { Animatable(if (visible) 1f else 0f) }

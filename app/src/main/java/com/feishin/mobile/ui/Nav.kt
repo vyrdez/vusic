@@ -321,8 +321,13 @@ fun MainScaffold(
                 // INSIDE the lists (via LocalMiniClearance), never as a spacer
                 // on the NavHost, so items scroll behind the card.
                 val queueItems by main.player.queue.collectAsStateWithLifecycle(initialValue = emptyList())
+                val hideMini = !NavRules.shouldShowMiniPlayer(
+                    queueEmpty = queueItems.isEmpty(),
+                    onSettingsTab = route == Routes.SETTINGS,
+                    hideInSettings = schemeSettings?.hideMiniPlayerInSettings == true,
+                )
                 val miniClaim by androidx.compose.animation.core.animateDpAsState(
-                    targetValue = if (queueItems.isEmpty()) {
+                    targetValue = if (hideMini) {
                         0.dp
                     } else {
                         MiniPlayerHeight + MiniPlayerNavGap
@@ -537,6 +542,7 @@ fun MainScaffold(
                 player = main.player,
                 onOpen = { nowPlayingSheet.openSheet() },
                 bgStyle = schemeSettings?.miniPlayerBgStyle ?: BackgroundStyle.DEFAULT,
+                forceHidden = route == Routes.SETTINGS && schemeSettings?.hideMiniPlayerInSettings == true,
                 expansionSheet = nowPlayingSheet,
                 onQueueCleared = { snap ->
                     // Undo lives ~5s: restoring brings back the queue,

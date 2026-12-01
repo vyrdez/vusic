@@ -15,8 +15,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -432,7 +431,6 @@ private fun OfflineChip() {
 
 // ---------- Server & Account ----------
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServerAccountScreen(
     vm: SettingsViewModel,
@@ -485,6 +483,7 @@ private fun ServerAccountScreen(
     }
 
     var displayProfiles by remember(profiles) { mutableStateOf(profiles) }
+    val latestProfiles by rememberUpdatedState(displayProfiles)
     val listState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
     val reorderState = rememberReorderableLazyColumnState(listState) { from, to ->
@@ -510,23 +509,7 @@ private fun ServerAccountScreen(
         contentPadding = PaddingValues(bottom = LocalMiniClearance.current + 48.dp),
     ) {
         item(key = "header") {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.align(Alignment.CenterVertically)) {
-                    SettingsSection("SERVER PROFILES")
-                }
-                SettingsActionButton(
-                    label = "+ Add backend",
-                    onClick = {
-                        vm.collapseAllProfiles()
-                        onAddServer()
-                    },
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-            }
+            SettingsSection("SERVER PROFILES")
         }
 
         if (displayProfiles.isEmpty()) {
@@ -606,13 +589,18 @@ private fun ServerAccountScreen(
                 )
             }
 
-            ReorderableItem(reorderState, key = profile.id) { isDragging ->
-                val dragModifier = Modifier.draggableHandle(
+            ReorderableItem(
+                state = reorderState,
+                key = profile.id,
+                animateItemModifier = if (reorderState.isAnyItemDragging) Modifier.animateItem() else Modifier,
+            ) { isDragging ->
+                val dragModifier = Modifier.longPressDraggableHandle(
                     onDragStarted = {
+                        vm.collapseAllProfiles()
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                     onDragStopped = {
-                        vm.reorderProfiles(displayProfiles.map { it.id })
+                        vm.reorderProfiles(latestProfiles.map { it.id })
                     },
                 )
                 ServerProfileCard(
@@ -641,6 +629,17 @@ private fun ServerAccountScreen(
                     onReconnectDrive = { vm.reconnectGoogleDrive(profile) },
                 )
             }
+        }
+
+        item(key = "add_backend_cta") {
+            SettingsFullWidthActionCard(
+                label = "Add backend",
+                icon = Icons.Default.Add,
+                onClick = {
+                    vm.collapseAllProfiles()
+                    onAddServer()
+                },
+            )
         }
 
         item(key = "library_and_account") {
@@ -744,6 +743,12 @@ private fun AppearanceScreen(vm: SettingsViewModel) {
             onSelect = { label ->
                 BackgroundStyle.entries.firstOrNull { it.label == label }?.let(vm::setQueueBgStyle)
             },
+        )
+        SwitchRow(
+            label = "Hide mini-player in Settings",
+            value = s.hideMiniPlayerInSettings,
+            onSet = vm::setHideMiniPlayerInSettings,
+            description = "Hide the floating player bar while browsing Settings",
         )
     }
     SettingsSection("LYRICS")

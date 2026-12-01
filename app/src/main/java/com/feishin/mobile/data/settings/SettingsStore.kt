@@ -153,6 +153,8 @@ class SettingsStore internal constructor(
         val deviceFilesStandalone = booleanPreferencesKey("device_files_standalone")
         val librarySourceFilter = stringPreferencesKey("library_source_filter")
         val federatedTimeoutMs = longPreferencesKey("federated_timeout_ms")
+        // Appearance additions (P12.3-I)
+        val hideMiniPlayerInSettings = booleanPreferencesKey("hide_mini_player_in_settings")
     }
 
     data class Settings(
@@ -233,6 +235,8 @@ class SettingsStore internal constructor(
         val deviceFilesStandalone: Boolean = false,
         val librarySourceFilter: String = "ALL",
         val federatedTimeoutMs: Long = 4_000L,
+        // Appearance additions (P12.3-I)
+        val hideMiniPlayerInSettings: Boolean = false,
     ) {
         /** Effective ReplayGain mode: the master switch overrides the picker. */
         val effectiveReplayGain: com.feishin.mobile.core.common.ReplayGainMode
@@ -340,6 +344,7 @@ class SettingsStore internal constructor(
             deviceFilesStandalone = p[K.deviceFilesStandalone] ?: false,
             librarySourceFilter = p[K.librarySourceFilter]?.takeIf { it.isNotBlank() } ?: "ALL",
             federatedTimeoutMs = (p[K.federatedTimeoutMs] ?: 4_000L).coerceIn(2_000L, 10_000L),
+            hideMiniPlayerInSettings = p[K.hideMiniPlayerInSettings] ?: false,
         ).also { latestSettings = it }
     }
 
@@ -392,6 +397,7 @@ class SettingsStore internal constructor(
     suspend fun setDownloadBitrate(v: Int) = edit { it[K.downloadBitrate] = v }
     suspend fun setDownloadFormat(v: String) = edit { it[K.downloadFormat] = v }
     suspend fun setDynamicNpColor(v: Boolean) = edit { it[K.dynamicNpColor] = v }
+    suspend fun setHideMiniPlayerInSettings(hide: Boolean) = edit { it[K.hideMiniPlayerInSettings] = hide }
     suspend fun setMiniPlayerBgStyle(style: BackgroundStyle) = edit { it[K.miniPlayerBgStyle] = style.storageKey }
     suspend fun setPlayerBgStyle(style: BackgroundStyle) = edit { it[K.playerBgStyle] = style.storageKey }
     suspend fun setQueueBgStyle(style: BackgroundStyle) = edit { it[K.queueBgStyle] = style.storageKey }

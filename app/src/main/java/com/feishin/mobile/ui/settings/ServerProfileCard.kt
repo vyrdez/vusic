@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -70,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.feishin.mobile.data.auth.ProfileAuthStatus
 import com.feishin.mobile.domain.model.BackendCapabilities
 import com.feishin.mobile.domain.model.BackendType
@@ -336,6 +336,7 @@ private fun capabilityChips(capabilities: BackendCapabilities): List<String> = b
 private fun driveCapabilityChips(capabilities: BackendCapabilities): List<String> = buildList {
     add(if (capabilities.supportsServerPlaylists) "Server playlists" else "Local playlists")
     add(if (capabilities.supportsServerFavorites) "Server favorites" else "Local favorites")
+    add(if (capabilities.supportsRadioMix) "Server radio" else "Local radio")
     add(if (capabilities.supportsScrobbling) "Scrobbling" else "No scrobbling")
     add(if (capabilities.supportsTranscoding) "Transcoding" else "Raw stream")
 }
@@ -399,7 +400,7 @@ internal fun ServerProfileCard(
         ProfileStatusTone.OFFLINE_OR_DISABLED -> VusicColors.SecondaryText.copy(alpha = 0.5f)
     }
     val borderColor = when {
-        isDragging -> MaterialTheme.colorScheme.primary
+        isDragging -> VusicColors.Accent
         status.tone == ProfileStatusTone.ERROR -> DangerRed.copy(alpha = 0.7f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     }
@@ -414,11 +415,13 @@ internal fun ServerProfileCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .zIndex(if (isDragging) 1f else 0f)
             .graphicsLayer {
                 if (isDragging) {
-                    scaleX = 0.985f
-                    scaleY = 0.985f
-                    alpha = 0.65f
+                    scaleX = 1.02f
+                    scaleY = 1.02f
+                    alpha = 0.96f
+                    shadowElevation = 8.dp.toPx()
                 }
             }
             .clip(cardShape)
@@ -432,6 +435,7 @@ internal fun ServerProfileCard(
             status = status,
             statusColor = statusColor,
             chevronRotation = { chevronRotation },
+            dragHandleModifier = dragHandleModifier,
             onToggleExpanded = onToggleExpanded,
             onToggleEnabled = onToggleEnabled,
         )
@@ -441,9 +445,10 @@ internal fun ServerProfileCard(
         } else {
             expandVertically(
                 animationSpec = spring<IntSize>(
-                    dampingRatio = 0.9f,
-                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
                 ),
+                clip = true,
             ) + fadeIn(tween(160))
         }
         val exitTransition: ExitTransition = if (reduceMotion) {
@@ -451,9 +456,10 @@ internal fun ServerProfileCard(
         } else {
             shrinkVertically(
                 animationSpec = spring<IntSize>(
-                    dampingRatio = 0.9f,
-                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
                 ),
+                clip = true,
             ) + fadeOut(tween(120))
         }
 
@@ -470,7 +476,6 @@ internal fun ServerProfileCard(
                 scanUi = scanUi,
                 canMoveUp = canMoveUp,
                 canMoveDown = canMoveDown,
-                dragHandleModifier = dragHandleModifier,
                 onCopyEndpoint = onCopyEndpoint,
                 onTestConnection = onTestConnection,
                 onScan = onScan,
@@ -492,6 +497,7 @@ private fun CollapsedProfileHeader(
     status: ProfileStatusUi,
     statusColor: Color,
     chevronRotation: () -> Float,
+    dragHandleModifier: Modifier,
     onToggleExpanded: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
 ) {
@@ -502,6 +508,7 @@ private fun CollapsedProfileHeader(
             .semantics {
                 stateDescription = if (expanded) "Expanded" else "Collapsed"
             }
+            .then(dragHandleModifier)
             .clickable(
                 role = Role.Button,
                 onClickLabel = if (expanded) "Collapse ${ui.name}" else "Expand ${ui.name}",
@@ -627,7 +634,6 @@ private fun ExpandedProfileBody(
     scanUi: ProfileScanUi,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
-    dragHandleModifier: Modifier,
     onCopyEndpoint: () -> Unit,
     onTestConnection: () -> Unit,
     onScan: () -> Unit,
@@ -906,7 +912,7 @@ private fun ExpandedProfileBody(
 
         Spacer(Modifier.height(8.dp))
 
-        // Secondary toolbar: reorder (▲ ▼ ≡) on left, Edit / Remove on right
+        // Secondary toolbar: reorder (▲ ▼) on left, Edit / Remove on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -932,19 +938,6 @@ private fun ExpandedProfileBody(
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Move ${ui.name} down",
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .then(dragHandleModifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DragHandle,
-                        contentDescription = "Drag to reorder ${ui.name}",
-                        tint = VusicColors.SecondaryText,
                         modifier = Modifier.size(20.dp),
                     )
                 }

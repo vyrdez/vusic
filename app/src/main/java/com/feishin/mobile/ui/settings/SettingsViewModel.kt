@@ -377,6 +377,7 @@ class SettingsViewModel private constructor(
     fun setDownloadBitrate(v: Int) = viewModelScope.launch { store.setDownloadBitrate(v) }
     fun setDownloadFormat(v: String) = viewModelScope.launch { store.setDownloadFormat(v) }
     fun setDynamicNpColor(v: Boolean) = viewModelScope.launch { store.setDynamicNpColor(v) }
+    fun setHideMiniPlayerInSettings(hide: Boolean) = viewModelScope.launch { store.setHideMiniPlayerInSettings(hide) }
     fun setMiniPlayerBgStyle(style: BackgroundStyle) = viewModelScope.launch { store.setMiniPlayerBgStyle(style) }
     fun setPlayerBgStyle(style: BackgroundStyle) = viewModelScope.launch { store.setPlayerBgStyle(style) }
     fun setQueueBgStyle(style: BackgroundStyle) = viewModelScope.launch { store.setQueueBgStyle(style) }

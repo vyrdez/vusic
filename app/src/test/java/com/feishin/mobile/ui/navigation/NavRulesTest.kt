@@ -104,6 +104,45 @@ class NavRulesTest {
     }
 
     @Test
+    fun miniPlayer_respectsHideInSettings() {
+        assertTrue(
+            NavRules.shouldShowMiniPlayer(
+                queueEmpty = false,
+                onSettingsTab = true,
+                hideInSettings = false,
+            ),
+        )
+        assertFalse(
+            NavRules.shouldShowMiniPlayer(
+                queueEmpty = false,
+                onSettingsTab = true,
+                hideInSettings = true,
+            ),
+        )
+        assertTrue(
+            NavRules.shouldShowMiniPlayer(
+                queueEmpty = false,
+                onSettingsTab = false,
+                hideInSettings = true,
+            ),
+        )
+        assertFalse(
+            NavRules.shouldShowMiniPlayer(
+                queueEmpty = true,
+                onSettingsTab = true,
+                hideInSettings = false,
+            ),
+        )
+        assertFalse(
+            NavRules.shouldShowMiniPlayer(
+                queueEmpty = true,
+                onSettingsTab = false,
+                hideInSettings = true,
+            ),
+        )
+    }
+
+    @Test
     fun nowPlaying_dismissedWhenNothingPlaying() {
         // Clearing the queue must close the overlay, never show a placeholder.
         assertFalse(NavRules.shouldShowNowPlaying(requested = true, currentTrackNull = true))

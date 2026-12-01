@@ -62,10 +62,15 @@ object NavRules {
     fun overlaysCoverBottomBar(showNowPlaying: Boolean): Boolean = showNowPlaying
 
     /**
-     * The mini player shows whenever a queue exists. An empty queue hides it
-     * completely (zero height, so the content area gets its padding back).
+     * The mini player shows whenever a queue exists, unless explicitly hidden
+     * while browsing Settings. An empty queue or active hide-in-Settings rule
+     * hides it completely (zero height, so the content area gets its padding back).
      */
-    fun shouldShowMiniPlayer(queueEmpty: Boolean): Boolean = !queueEmpty
+    fun shouldShowMiniPlayer(
+        queueEmpty: Boolean,
+        onSettingsTab: Boolean = false,
+        hideInSettings: Boolean = false,
+    ): Boolean = !queueEmpty && !(onSettingsTab && hideInSettings)
 
     /**
      * The Now Playing overlay is only allowed while something is playing.
