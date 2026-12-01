@@ -41,6 +41,7 @@ import com.feishin.mobile.domain.model.ProfileCredentials
 import com.feishin.mobile.domain.model.ServerProfile
 import com.feishin.mobile.ui.components.UiMessenger
 import com.feishin.mobile.ui.theme.FeishinTheme
+import com.feishin.mobile.ui.theme.Motion
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.cancel
@@ -292,6 +293,105 @@ class AddServerScreenTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("Save & Connect").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun selfSignedToggle_animatesWarningCalloutExitWithoutUnmountingOnFrameOne() {
+        val prevScale = Motion.durationScale
+        Motion.durationScale = 1f
+        try {
+            val vm = createTestViewModel()
+            val messenger = UiMessenger()
+
+            composeRule.setContent {
+                FeishinTheme(dark = true) {
+                    Column(
+                        Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                    ) {
+                        ServerFormContent(
+                            vm = vm,
+                            messenger = messenger,
+                            addMode = true,
+                        )
+                    }
+                }
+            }
+
+            composeRule.onNodeWithText("TLS certificate chain won't be strictly verified")
+                .assertDoesNotExist()
+
+            composeRule.onNodeWithText("Allow self-signed certificate")
+                .performScrollTo()
+                .performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithText("TLS certificate chain won't be strictly verified")
+                .performScrollTo()
+                .assertIsDisplayed()
+
+            composeRule.mainClock.autoAdvance = false
+            composeRule.onNodeWithText("Allow self-signed certificate").performClick()
+            composeRule.mainClock.advanceTimeBy(80L)
+
+            // Retained lastCallout stays mounted mid-exit instead of snapping out on frame 1
+            composeRule.onNodeWithText("TLS certificate chain won't be strictly verified")
+                .assertExists()
+
+            composeRule.mainClock.autoAdvance = true
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("TLS certificate chain won't be strictly verified")
+                .assertDoesNotExist()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+            Motion.durationScale = prevScale
+        }
+    }
+
+    @Test
+    fun selfSignedToggle_reducedMotion_snapsWarningCalloutOff() {
+        val prevScale = Motion.durationScale
+        Motion.durationScale = 0f
+        try {
+            val vm = createTestViewModel()
+            val messenger = UiMessenger()
+
+            composeRule.setContent {
+                FeishinTheme(dark = true) {
+                    Column(
+                        Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                    ) {
+                        ServerFormContent(
+                            vm = vm,
+                            messenger = messenger,
+                            addMode = true,
+                        )
+                    }
+                }
+            }
+
+            composeRule.onNodeWithText("Allow self-signed certificate")
+                .performScrollTo()
+                .performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithText("TLS certificate chain won't be strictly verified")
+                .performScrollTo()
+                .assertIsDisplayed()
+
+            composeRule.mainClock.autoAdvance = false
+            composeRule.onNodeWithText("Allow self-signed certificate").performClick()
+            composeRule.mainClock.advanceTimeBy(32L)
+
+            composeRule.onNodeWithText("TLS certificate chain won't be strictly verified")
+                .assertDoesNotExist()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+            Motion.durationScale = prevScale
+        }
     }
 
     private class InMemorySharedPreferences : SharedPreferences {

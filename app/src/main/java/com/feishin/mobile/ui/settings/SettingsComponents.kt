@@ -243,26 +243,36 @@ fun LoginToggleRow(
         }
         val activeCallout = warning ?: hint
         val isErrorTone = warning != null && warningIsError
+        var lastCallout by remember { mutableStateOf(activeCallout) }
+        var lastErrorTone by remember { mutableStateOf(isErrorTone) }
+        if (activeCallout != null) {
+            lastCallout = activeCallout
+            lastErrorTone = isErrorTone
+        }
         AnimatedVisibility(
             visible = activeCallout != null,
             enter = if (reduceMotion) {
                 fadeIn(snap()) + expandVertically(snap())
             } else {
-                fadeIn(Motion.fade(Motion.Fast)) + expandVertically(Motion.layoutSize())
+                expandVertically(
+                    tween(Motion.scaled(180), easing = Motion.EaseOutQuint),
+                ) + fadeIn(tween(Motion.scaled(140)))
             },
             exit = if (reduceMotion) {
                 fadeOut(snap()) + shrinkVertically(snap())
             } else {
-                fadeOut(Motion.fade(Motion.Fast)) + shrinkVertically(Motion.layoutSize())
+                shrinkVertically(
+                    tween(Motion.scaled(160), easing = Motion.EaseOutQuint),
+                ) + fadeOut(tween(Motion.scaled(110)))
             },
         ) {
-            if (activeCallout != null) {
-                val pillBg = if (isErrorTone) {
+            lastCallout?.let { calloutText ->
+                val pillBg = if (lastErrorTone) {
                     MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
                 } else {
                     VusicColors.Warning.copy(alpha = 0.14f)
                 }
-                val pillFg = if (isErrorTone) {
+                val pillFg = if (lastErrorTone) {
                     MaterialTheme.colorScheme.error
                 } else {
                     VusicColors.Warning
@@ -276,7 +286,7 @@ fun LoginToggleRow(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = activeCallout,
+                        text = calloutText,
                         style = MaterialTheme.typography.bodySmall,
                         color = pillFg,
                     )
