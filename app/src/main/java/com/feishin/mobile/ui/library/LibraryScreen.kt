@@ -659,121 +659,37 @@ fun LibraryScreen(
                     val favsUi by vm.favs.collectAsStateWithLifecycle()
                     val favTracks = (favsUi as? UiState.Data)?.value?.tracks.orEmpty()
                     val cached by vm.cached.collectAsStateWithLifecycle()
+                    val favCovers = remember(favTracks) { favTracks.map { it.coverArt } }
+                    val cachedCovers = remember(cached) { cached.map { it.coverArt } }
                     when (val s = ui) {
                         is UiState.Loading -> com.feishin.mobile.ui.LoadingBox()
                         is UiState.Error -> ErrorState(s.message, vm::refresh)
-                        is UiState.Empty -> {
-                            // Even with no server playlists, the built-ins stay pinned.
-                            FavoriteSongsRow(
-                                count = favTracks.size,
-                                covers = favTracks.map { it.coverArt },
-                                repo = repo,
-                                onClick = { onPlaylist(FAVORITE_SONGS_PLAYLIST_ID) },
-                            )
-                            CachedSongsRow(
-                                count = cached.size,
-                                covers = cached.map { it.coverArt },
-                                repo = repo,
-                                onClick = { onPlaylist(CACHED_SONGS_PLAYLIST_ID) },
-                            )
-                        }
-                        is UiState.Data -> {
-                            val sourceFiltered = remember(s.value, sourceFilter, profiles, localPlaylistSources) {
+                        is UiState.Empty, is UiState.Data -> {
+                            val playlists = (s as? UiState.Data)?.value.orEmpty()
+                            val sourceFiltered = remember(playlists, sourceFilter, profiles, localPlaylistSources) {
                                 filterPlaylistsBySource(
-                                    playlists = s.value,
+                                    playlists = playlists,
                                     sourceFilter = sourceFilter,
                                     profiles = profiles,
                                     localPlaylistSourceMap = localPlaylistSources,
                                 )
                             }
-                            val shown = com.feishin.mobile.core.common.LibraryOrdering.filterPlaylists(sourceFiltered, query)
-                            if (grid) {
-                                LazyVerticalGrid(
-                                    GridCells.Fixed(2), Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, VusicSpacing.ContentBottom + LocalMiniClearance.current),
-                                ) {
-                                    item(key = "favorites") {
-                                        PlaylistGridCell(
-                                            name = "Favorite songs", count = "${favTracks.size} songs",
-                                            cover = PlaylistCover.Favorites(favTracks.map { it.coverArt }.filterNotNull().distinct().take(4)),
-                                            repo = repo, onClick = { onPlaylist(FAVORITE_SONGS_PLAYLIST_ID) },
-                                        )
-                                    }
-                                    item(key = "cached") {
-                                        PlaylistGridCell(
-                                            name = "Cached", count = "${cached.size} songs",
-                                            cover = PlaylistCover.select(null, cached.map { it.coverArt }),
-                                            repo = repo, onClick = { onPlaylist(CACHED_SONGS_PLAYLIST_ID) },
-                                        )
-                                    }
-                                    if (shown.isEmpty() && query.isNotBlank()) {
-                                        item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                                            EmptyState("No playlists match \"$query\"")
-                                        }
-                                    }
-                                    items(shown, key = { it.id }, contentType = { "item" }) { p ->
-                                        PlaylistGridCell(
-                                            name = p.name, count = "${p.songCount} songs",
-                                            cover = PlaylistCover.select(p.coverArt, emptyList()),
-                                            repo = repo, onClick = { onPlaylist(p.id) },
-                                        )
-                                    }
-                                }
-                            } else {
-                            LazyColumn(
-                                Modifier.fillMaxSize(),
-                                state = rememberSavableListState(),
-                                contentPadding = PaddingValues(bottom = VusicSpacing.ContentBottom + LocalMiniClearance.current),
-                            ) {
-                                // Built-in collections stay pinned above server playlists.
-                                item(key = "favorites") {
-                                    FavoriteSongsRow(
-                                        count = favTracks.size,
-                                        covers = favTracks.map { it.coverArt },
-                                        repo = repo,
-                                        onClick = { onPlaylist(FAVORITE_SONGS_PLAYLIST_ID) },
-                                    )
-                                }
-                                item(key = "cached") {
-                                    CachedSongsRow(
-                                        count = cached.size,
-                                        covers = cached.map { it.coverArt },
-                                        repo = repo,
-                                        onClick = { onPlaylist(CACHED_SONGS_PLAYLIST_ID) },
-                                    )
-                                }
-                                if (shown.isEmpty() && query.isNotBlank()) {
-                                    item { EmptyState("No playlists match \"$query\"") }
-                                }
-                                items(shown, key = { it.id }, contentType = { "item" }) { p ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                                        .clickable(onClick = { onPlaylist(p.id) })
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    PlaylistCoverArt(
-                                        cover = PlaylistCover.select(p.coverArt, emptyList()),
-                                        resolver = { id -> repo.coverArtUrl(id, 128) },
-                                        contentDescription = p.name,
-                                        modifier = Modifier.size(56.dp),
-                                        roundedDp = 4.dp,
-                                    )
-                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                        Text(p.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                        Text(
-                                            "${p.songCount} songs",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = com.feishin.mobile.ui.theme.VusicColors.SecondaryText,
-                                        )
-                                    }
-                                }
+                            val shown = remember(sourceFiltered, query) {
+                                com.feishin.mobile.core.common.LibraryOrdering.filterPlaylists(sourceFiltered, query)
                             }
+                            PlaylistsContent(
+                                shown = shown,
+                                favCount = favTracks.size,
+                                favCovers = favCovers,
+                                cachedCount = cached.size,
+                                cachedCovers = cachedCovers,
+                                query = query,
+                                grid = grid,
+                                repo = repo,
+                                onPlaylist = onPlaylist,
+                            )
                         }
                     }
-                }
-                }
                 }
                 LibraryTab.FAVORITES -> {
                     val ui by vm.favs.collectAsStateWithLifecycle()
@@ -1256,6 +1172,126 @@ private fun FavoriteSongsRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = com.feishin.mobile.ui.theme.VusicColors.SecondaryText,
             )
+        }
+    }
+}
+
+/**
+ * Shared playlists body for both [UiState.Empty] and [UiState.Data]: keeps built-in
+ * Favorite/Cached collections pinned in either grid or list mode and shows an empty hint below.
+ */
+@Composable
+internal fun PlaylistsContent(
+    shown: List<Playlist>,
+    favCount: Int,
+    favCovers: List<String?>,
+    cachedCount: Int,
+    cachedCovers: List<String?>,
+    query: String,
+    grid: Boolean,
+    repo: MusicDataRepository,
+    onPlaylist: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val trimmedQuery = query.trim()
+    val emptyHint = if (trimmedQuery.isEmpty()) {
+        "No playlists yet"
+    } else {
+        val displayQuery = if (trimmedQuery.length > 48) "${trimmedQuery.take(48)}…" else trimmedQuery
+        "No playlists match \"$displayQuery\""
+    }
+    if (grid) {
+        LazyVerticalGrid(
+            GridCells.Fixed(2),
+            modifier.fillMaxSize(),
+            contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, VusicSpacing.ContentBottom + LocalMiniClearance.current),
+        ) {
+            item(key = "favorites") {
+                PlaylistGridCell(
+                    name = "Favorite songs",
+                    count = "$favCount songs",
+                    cover = PlaylistCover.Favorites(favCovers.filterNotNull().distinct().take(4)),
+                    repo = repo,
+                    onClick = { onPlaylist(FAVORITE_SONGS_PLAYLIST_ID) },
+                )
+            }
+            item(key = "cached") {
+                PlaylistGridCell(
+                    name = "Cached",
+                    count = "$cachedCount songs",
+                    cover = PlaylistCover.select(null, cachedCovers),
+                    repo = repo,
+                    onClick = { onPlaylist(CACHED_SONGS_PLAYLIST_ID) },
+                )
+            }
+            if (shown.isEmpty()) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyState(emptyHint)
+                }
+            }
+            items(shown, key = { it.id }, contentType = { "item" }) { p ->
+                PlaylistGridCell(
+                    name = p.name,
+                    count = "${p.songCount} songs",
+                    cover = PlaylistCover.select(p.coverArt, emptyList()),
+                    repo = repo,
+                    onClick = { onPlaylist(p.id) },
+                )
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier.fillMaxSize(),
+            state = rememberSavableListState(),
+            contentPadding = PaddingValues(bottom = VusicSpacing.ContentBottom + LocalMiniClearance.current),
+        ) {
+            // Built-in collections stay pinned above server playlists.
+            item(key = "favorites") {
+                FavoriteSongsRow(
+                    count = favCount,
+                    covers = favCovers,
+                    repo = repo,
+                    onClick = { onPlaylist(FAVORITE_SONGS_PLAYLIST_ID) },
+                )
+            }
+            item(key = "cached") {
+                CachedSongsRow(
+                    count = cachedCount,
+                    covers = cachedCovers,
+                    repo = repo,
+                    onClick = { onPlaylist(CACHED_SONGS_PLAYLIST_ID) },
+                )
+            }
+            if (shown.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(emptyHint)
+                }
+            }
+            items(shown, key = { it.id }, contentType = { "item" }) { p ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .clickable(onClick = { onPlaylist(p.id) })
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlaylistCoverArt(
+                        cover = PlaylistCover.select(p.coverArt, emptyList()),
+                        resolver = { id -> repo.coverArtUrl(id, 128) },
+                        contentDescription = p.name,
+                        modifier = Modifier.size(56.dp),
+                        roundedDp = 4.dp,
+                    )
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(p.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(
+                            "${p.songCount} songs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = com.feishin.mobile.ui.theme.VusicColors.SecondaryText,
+                        )
+                    }
+                }
+            }
         }
     }
 }
