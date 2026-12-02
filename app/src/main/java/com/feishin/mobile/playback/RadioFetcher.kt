@@ -17,6 +17,8 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
@@ -118,6 +120,7 @@ class RadioFetcher private constructor(
         want: Int = RadioProgrammer.BATCH_SIZE,
         includeDriveTracks: Boolean = true,
         downloadedOverride: List<Track>? = null,
+        initialLastTrack: Track? = seed,
     ): List<Track> {
         val downloaded = downloadedOverride ?: downloads?.completedTracks()?.map { it.toDomainTrack() }.orEmpty()
         val similarArtistKeys = deriveSimilarArtistKeys(seed)
@@ -128,6 +131,7 @@ class RadioFetcher private constructor(
                 similarArtistKeys = similarArtistKeys,
                 excludeIds = excludeIds,
                 want = want,
+                initialLastTrack = initialLastTrack,
             )
         }
         val driveTracks = loadDriveTracksForRadio(seed, similarArtistKeys)
@@ -137,6 +141,7 @@ class RadioFetcher private constructor(
             similarArtistKeys = similarArtistKeys,
             excludeIds = excludeIds,
             want = want,
+            initialLastTrack = initialLastTrack,
         )
     }
 
@@ -310,50 +315,120 @@ class RadioFetcher private constructor(
         seed: Track,
         excludeIds: Set<String>,
         want: Int = RadioProgrammer.BATCH_SIZE,
+        initialLastTrack: Track? = seed,
     ): Result<List<Track>> {
+        if (want <= 0) return Result.Ok(emptyList())
+        val effectiveExcludeIds = if (seed.id.isNotBlank()) excludeIds + seed.id else excludeIds
         if (!repo.capabilitiesFor(seed.id).supportsRadioMix) {
-            return Result.Ok(fetchLocalBatch(seed, excludeIds, want, includeDriveTracks = true))
+            return Result.Ok(
+                fetchLocalBatch(
+                    seed = seed,
+                    excludeIds = effectiveExcludeIds,
+                    want = want,
+                    includeDriveTracks = true,
+                    initialLastTrack = initialLastTrack,
+                ),
+            )
         }
-        val acc = ArrayList<Track>(want)
-        var anyOk = false
 
-        fun take(r: Result<List<Track>>) {
-            if (acc.size >= want) return
-            val list = (r as? Result.Ok)?.value
-            if (list == null) return
-            anyOk = true
-            val accIds = acc.map { it.id }.toHashSet()
-            for (t in list) {
-                if (acc.size >= want) break
-                if (t.id !in excludeIds && t.id !in accIds) {
-                    acc.add(t)
-                    accIds.add(t.id)
+        val songId = seed.id.takeIf { it.isNotBlank() }
+        val artistId = seed.artistId?.takeIf { it.isNotBlank() }
+        val primaryGenre = OfflineRadio.primaryGenre(seed.genre)
+        val seedProfileId = seed.sourceProfileId?.takeIf { it.isNotBlank() }
+            ?: GlobalId.profileIdOrNull(seed.id)
+
+        val (similarRes, genreRes, discoveryRes) = supervisorScope {
+            val simDeferred = if (songId != null || artistId != null || seed.artist.isNotBlank()) {
+                async {
+                    repo.similarSongs(
+                        songId = songId,
+                        artistId = artistId,
+                        count = maxOf(want, 30),
+                    )
+                }
+            } else {
+                null
+            }
+            val genreDeferred = if (primaryGenre != null) {
+                async {
+                    repo.randomSongs(
+                        size = maxOf(want, 25),
+                        genre = primaryGenre,
+                        profileId = seedProfileId,
+                    )
+                }
+            } else {
+                null
+            }
+            val discoveryDeferred = async {
+                repo.randomSongs(
+                    size = maxOf(want / 2, 15),
+                    genre = null,
+                    profileId = seedProfileId,
+                )
+            }
+            Triple(
+                simDeferred?.await(),
+                genreDeferred?.await(),
+                discoveryDeferred.await(),
+            )
+        }
+
+        val anyOk = similarRes is Result.Ok || genreRes is Result.Ok || discoveryRes is Result.Ok
+        if (!anyOk) return Result.Err("Radio unavailable")
+
+        val seedArtistId = seed.artistId?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
+        val seedArtistTokens = OfflineRadio.artistTokens(seed.artist)
+        val seedYear = seed.year
+
+        fun Track.isSeedArtist(): Boolean {
+            val candArtistId = artistId?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
+            if (seedArtistId != null && candArtistId == seedArtistId) return true
+            return seedArtistTokens.isNotEmpty() && OfflineRadio.artistTokens(artist).any { it in seedArtistTokens }
+        }
+
+        val seenIds = HashSet<String>()
+        val tier1 = ArrayList<Track>()
+        val tier2 = ArrayList<Track>()
+        val tier3a = ArrayList<Track>()
+        val tier3b = ArrayList<Track>()
+        val tier4 = ArrayList<Track>()
+
+        for (t in (similarRes as? Result.Ok)?.value.orEmpty()) {
+            if (t.id in effectiveExcludeIds || !seenIds.add(t.id)) continue
+            if (t.isSeedArtist()) tier1 += t else tier2 += t
+        }
+        for (t in (genreRes as? Result.Ok)?.value.orEmpty()) {
+            if (t.id in effectiveExcludeIds || !seenIds.add(t.id)) continue
+            if (t.isSeedArtist()) {
+                tier1 += t
+            } else {
+                val trackYear = t.year
+                if (trackYear != null && seedYear != null && abs(trackYear - seedYear) <= 10) {
+                    tier3a += t
+                } else {
+                    tier3b += t
                 }
             }
         }
+        for (t in (discoveryRes as? Result.Ok)?.value.orEmpty()) {
+            if (t.id in effectiveExcludeIds || !seenIds.add(t.id)) continue
+            if (t.isSeedArtist()) tier1 += t else tier4 += t
+        }
 
-        // 1. Similar songs for the seed artist (or the seed song itself).
-        val artistId = seed.artistId?.takeIf { it.isNotBlank() }
-        if (artistId != null || seed.artist.isNotBlank() || seed.id.isNotBlank()) {
-            val sim = repo.similarSongs(
-                songId = seed.id.takeIf { artistId == null },
-                artistId = artistId,
-                count = 50,
-            )
-            take((sim as? Result.Ok)?.let { Result.Ok(it.value.shuffled()) } ?: sim)
-        }
-        // 2. Random songs of the same genre.
-        if (acc.size < want && !seed.genre.isNullOrBlank()) {
-            val g = repo.randomSongs(40, seed.genre)
-            take((g as? Result.Ok)?.let { Result.Ok(it.value.shuffled()) } ?: g)
-        }
-        // 3. Plain random songs.
-        if (acc.size < want) {
-            val r = repo.randomSongs(40, null)
-            take((r as? Result.Ok)?.let { Result.Ok(it.value.shuffled()) } ?: r)
-        }
-        if (!anyOk) return Result.Err("Radio unavailable")
-        return Result.Ok(RadioProgrammer.buildBatch(acc, emptySet(), want))
+        return Result.Ok(
+            OfflineRadio.mixTiered(
+                seed = seed,
+                tier1 = tier1,
+                tier2 = tier2,
+                tier3a = tier3a,
+                tier3b = tier3b,
+                tier4 = tier4,
+                excludeIds = effectiveExcludeIds,
+                want = want,
+                initialLastTrack = initialLastTrack,
+            ),
+        )
     }
 }
 
