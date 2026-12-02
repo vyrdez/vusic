@@ -31,7 +31,7 @@ so transitions have no loading gap. There's a full-screen Now Playing with
 real-time synced lyrics across a deduplicated 9-provider roster (`Local data`, `BetterLyrics`, `Unison`, `BiniLyrics`, `Lyprio`, `lrc.red`, `Musixmatch`, `LRCLIB`, `KuGou`) with full-screen drag-to-reorder `Lyrics sources` (defunct Paxsenix removed),
 a mini player you can drag to skip, clear, or open Now Playing,
 and a queue sheet with drag-reorder, swipe-to-remove, shuffle with order
-restore, save-as-playlist, radio, and undo after clearing.
+restore, save-as-playlist, quota-balanced anti-clumping radio (25/40/25/10 tier mix with collaborator-aware spacing across Navidrome, OpenSubsonic, Jellyfin, Google Drive, and Offline), and undo after clearing.
 
 The library has Home (Listen again, New releases, Forgotten favorites, genre
 chips, mixes), Library tabs (playlists, downloads, albums, artists, songs) with

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.5.4
+
+### Added
+- **Radio Mix Balancing, Anti-Clumping & Race Condition Fix (Phase 12.4)**:
+  - **Unified Quota-Based Radio Mixer & Token-Set Anti-Clumping (`P12.4-B`)**:
+    - Added `OfflineRadio.mixTiered`, `computeQuotas`, `nonSeedArtistCap`, `spacingArtistTokens`, `sharesArtist`, and `primaryGenre`, enforcing 25% Tier 1 / 40% Tier 2 / 25% Tier 3 (`3a` ±10y era then `3b`) / 10% Tier 4 quotas across all batch presets (`10`, `20`, `30`, `50`) with downward/sideways-only spill, even Tier 1 spacing (`minSeedGap >= 2`, never slot `0` when non-seed exists), and non-seed per-artist caps (`2`/`3`/`5`/`6`) with graceful small-library relaxation.
+    - Lowered `RadioProgrammer.MAX_CONSECUTIVE_SAME_ARTIST` from `2` to `1` with collaborator token-set overlap matching (treating e.g. `"Wuthering Waves"` and `"Wuthering Waves, lzq"` as the same primary artist while keeping `"Above & Beyond"` and `"Lil Nas X"` intact and ignoring `"Various Artists"` / `"Unknown Artist"`).
+  - **Profile-Scoped Randoms & Clean Subsonic Similarity Signal (`P12.4-C`)**:
+    - Extended `MusicDataRepository.randomSongs` and `FederatedMusicRepository.randomSongs` with optional `profileId` scoping to prevent cross-backend leakage during single-server radio sessions.
+    - Removed the unfiltered `getRandomSongs(genre = null)` fallback from `SubsonicBackend.similarSongs` so empty Tier 2 is reported honestly to `RadioFetcher`.
+  - **Parallel Multi-Tier Server Radio Fetcher (`P12.4-D`)**:
+    - Updated `RadioFetcher.fetchBatch` to forward both `songId` and `artistId` (enabling Jellyfin track-level `InstantMix` and Subsonic `resolveSongGenre`), extract `primaryGenre`, scope `randomSongs` to `seedProfileId`, fetch `similarSongs`, `randomSongs(primaryGenre)`, and `randomSongs(null)` in parallel under `supervisorScope`, always exclude `seed.id`, and route through `OfflineRadio.mixTiered`.
+  - **Verification (`P12.4-E`)**:
+    - `1173` unit tests across `150` suites (0 failures), `0` lint errors, R8 `assembleRelease` green, and emulator radio walkthrough verified on both Navidrome and Google Drive (`51 songs` for batch `50`, track #2 != seed artist, zero back-to-back primary artists, `0` logcat secret leaks).
+
+### Fixed
+- **Local/Drive Radio 101-Song Double-Append Race & Seed-Anchor Drift (`P12.4-A`)**:
+  - Guarded `PlayerManager.startRadio()` local/Drive branch with `radioTrigger.tryBegin(gen)` / `finally { radioTrigger.end(gen) }` so `syncFromPlayer` -> `maybeAppendRadio()` cannot append a duplicate concurrent batch (`1 + 50` instead of `1 + 50 + 50 = 101`).
+  - Anchored `PlayerManager.maybeAppendRadio()` on `_radioSeed.value` for both local/Drive and server radio and passed `_queue.value.lastOrNull()?.song` as `initialLastTrack` for seamless spacing across batch boundaries.
+
 ## 1.5.3
 
 ### Added
