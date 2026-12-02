@@ -1043,36 +1043,37 @@ class PlayerManager @Inject constructor(
         radioPlayedIds.clear()
         rememberRadioPlayed(seed.id)
         recordRecent(seed)
+        if (!radioTrigger.tryBegin(gen)) return
         scope.launch {
-            val offline = isOffline()
-            // Offline or non-radio backend (e.g. Google Drive): build the batch locally via OfflineRadio.
-            if (offline || !repo.capabilitiesFor(seed.id).supportsRadioMix) {
-                val batchSize = settings.flow.first().radioBatchSize
-                val batch = localRadioBatch(
-                    seed = seed,
-                    excludeIds = exclusions(),
-                    want = batchSize,
-                    includeDriveTracks = !offline,
-                )
-                if (gen != radioTrigger.currentGeneration()) return@launch
-                if (batch.isNotEmpty()) {
-                    radioFailures = 0
-                    appendRadioBatch(batch, gen)
-                    persist()
-                } else if (!offline) {
-                    onLibraryEmpty()
-                }
-                return@launch
-            }
-            if (!radioTrigger.tryBegin(gen)) return@launch
             try {
+                val offline = isOffline()
+                // Offline or non-radio backend (e.g. Google Drive): build the batch locally via OfflineRadio.
+                if (offline || !repo.capabilitiesFor(seed.id).supportsRadioMix) {
+                    val batchSize = settings.flow.first().radioBatchSize
+                    val batch = localRadioBatch(
+                        seed = seed,
+                        excludeIds = exclusions(),
+                        want = batchSize,
+                        includeDriveTracks = !offline,
+                        initialLastTrack = seed,
+                    )
+                    if (gen != radioTrigger.currentGeneration()) return@launch
+                    if (batch.isNotEmpty()) {
+                        radioFailures = 0
+                        appendRadioBatch(batch, gen)
+                        persist()
+                    } else if (!offline) {
+                        onLibraryEmpty()
+                    }
+                    return@launch
+                }
                 var attempts = 0
                 var filled = false
                 var transientFailure = false
                 val batchSize = settings.flow.first().radioBatchSize
                 while (gen == radioTrigger.currentGeneration() && !filled && attempts < 4) {
                     attempts++
-                    when (val result = fetcher.fetchBatch(seed, exclusions(), batchSize)) {
+                    when (val result = fetcher.fetchBatch(seed, exclusions(), batchSize, initialLastTrack = seed)) {
                         is Result.Ok -> {
                             val batch = result.value
                             if (gen != radioTrigger.currentGeneration()) break
@@ -1143,6 +1144,7 @@ class PlayerManager @Inject constructor(
         excludeIds: Set<String>,
         want: Int = RadioProgrammer.BATCH_SIZE,
         includeDriveTracks: Boolean = false,
+        initialLastTrack: Track? = seed,
     ): List<Track> {
         refreshDownloadedTracks()
         return fetcher.fetchLocalBatch(
@@ -1151,6 +1153,7 @@ class PlayerManager @Inject constructor(
             want = want,
             includeDriveTracks = includeDriveTracks,
             downloadedOverride = _downloadedTracks,
+            initialLastTrack = initialLastTrack,
         )
     }
 
@@ -1176,22 +1179,21 @@ class PlayerManager @Inject constructor(
         scope.launch {
             try {
                 val offline = isOffline()
-                val seedForRouting = _radioSeed.value ?: _current.value
+                val anchor = _radioSeed.value ?: _current.value ?: return@launch
+                val tailTrack = _queue.value.lastOrNull()?.song ?: anchor
                 // Offline or non-radio backend (e.g. Google Drive): keep the queue alive via OfflineRadio.
-                if (offline || (seedForRouting != null && !repo.capabilitiesFor(seedForRouting.id).supportsRadioMix)) {
-                    val seed = _current.value ?: _radioSeed.value
-                    if (seed != null) {
-                        val batchSize = settings.flow.first().radioBatchSize
-                        val batch = localRadioBatch(
-                            seed = seed,
-                            excludeIds = exclusions(),
-                            want = batchSize,
-                            includeDriveTracks = !offline,
-                        )
-                        if (gen == radioTrigger.currentGeneration() && batch.isNotEmpty()) {
-                            appendRadioBatch(batch, gen)
-                            persist()
-                        }
+                if (offline || !repo.capabilitiesFor(anchor.id).supportsRadioMix) {
+                    val batchSize = settings.flow.first().radioBatchSize
+                    val batch = localRadioBatch(
+                        seed = anchor,
+                        excludeIds = exclusions(),
+                        want = batchSize,
+                        includeDriveTracks = !offline,
+                        initialLastTrack = tailTrack,
+                    )
+                    if (gen == radioTrigger.currentGeneration() && batch.isNotEmpty()) {
+                        appendRadioBatch(batch, gen)
+                        persist()
                     }
                     return@launch
                 }
@@ -1202,10 +1204,9 @@ class PlayerManager @Inject constructor(
                     RadioProgrammer.shouldAppend(_currentIndex.value, _queue.value.size) && attempts < 6 && !appended
                 ) {
                     attempts++
-                    val seed = recentTracks.lastOrNull { it.id != _current.value?.id }
-                        ?: _radioSeed.value ?: _current.value
-                    if (seed == null) break
-                    when (val result = fetcher.fetchBatch(seed, exclusions(), batchSize)) {
+                    val seed = _radioSeed.value ?: _current.value ?: break
+                    val seamTrack = _queue.value.lastOrNull()?.song ?: seed
+                    when (val result = fetcher.fetchBatch(seed, exclusions(), batchSize, initialLastTrack = seamTrack)) {
                         is Result.Ok -> {
                             if (gen != radioTrigger.currentGeneration()) break
                             if (result.value.isNotEmpty()) {
