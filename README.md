@@ -15,9 +15,9 @@ System and Light themes.
 
 | | | |
 |:---:|:---:|:---:|
-| <img src="assets/gallery/01-home.png" alt="Home with the speed dial, Listen again and the mini player"><br>**Home** | <img src="assets/gallery/02-library.png" alt="Library with playlist, album and artist tabs"><br>**Library** | <img src="assets/gallery/03-playlist.png" alt="A playlist page with shuffle, play and a sort button"><br>**Playlist** |
-| <img src="assets/gallery/04-now-playing.png" alt="Now Playing with artwork, transport controls and the progress bar"><br>**Now Playing** | <img src="assets/gallery/05-lyrics.png" alt="The lyrics view"><br>**Lyrics** | <img src="assets/gallery/06-queue.png" alt="The queue sheet with drag handles per track"><br>**Queue** |
-| | <img src="assets/gallery/07-storage.png" alt="Storage settings with the song cache size control"><br>**Storage** | |
+| <img src="assets/gallery/01-home.png" alt="Home with Speed dial, Listen again and category chips"><br>**Home** | <img src="assets/gallery/02-now-playing.png" alt="Now Playing with artwork-tinted dynamic background and transport controls"><br>**Now Playing** | <img src="assets/gallery/03-synced-lyrics.png" alt="Real-time synced lyrics with blurred artwork background and line highlighting"><br>**Synced Lyrics** |
+| <img src="assets/gallery/04-multiple-backends.png" alt="Multi-backend server setup supporting Navidrome, OpenSubsonic, Jellyfin, and Google Drive"><br>**Multiple Backends** | <img src="assets/gallery/05-lyrics-sources.png" alt="9-provider lyrics sources with drag-to-reorder priority and per-source toggles"><br>**9 Lyrics Sources** | <img src="assets/gallery/06-queue.png" alt="Queue sheet with Radio badge, Save button and drag handles"><br>**Radio & Queue** |
+| <img src="assets/gallery/07-dynamic-theme.png" alt="Light dynamic theme with Quick picks, New releases and blurred mini player"><br>**Dynamic Theme** | <img src="assets/gallery/08-lyrics-settings.png" alt="Lyrics alignment, text size, line gap and romanization settings"><br>**Lyrics & Appearance** | <img src="assets/gallery/09-storage.png" alt="Storage settings with simultaneous downloads, song cache and image cache"><br>**Storage & Cache** |
 
 ---
 
