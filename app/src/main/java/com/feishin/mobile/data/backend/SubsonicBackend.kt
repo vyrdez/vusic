@@ -464,10 +464,10 @@ class SubsonicBackend(
             }
         }
 
-        val rand = api.getRandomSongs(size = count, genre = null).response
-        unwrap(rand.status, rand.error?.message) {
-            rand.randomSongs?.song.orEmpty().map { it.toDomain().scoped() }
+        if (r == null) {
+            return@call Result.Err("Similar songs unavailable")
         }
+        Result.Ok(emptyList())
     }
 
     private suspend fun resolveSongGenre(rawSongId: String): String? = runCatching {

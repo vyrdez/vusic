@@ -62,6 +62,8 @@ interface MusicDataRepository {
     suspend fun artist(id: String): Result<ArtistDetail>
     suspend fun artistInfo(id: String): Result<ArtistInfo>
     suspend fun randomSongs(size: Int = 20, genre: String? = null): Result<List<Track>>
+    suspend fun randomSongs(size: Int = 20, genre: String? = null, profileId: String?): Result<List<Track>> =
+        randomSongs(size, genre)
     suspend fun topSongs(artist: String, count: Int = 10): Result<List<Track>>
     suspend fun topSongs(artist: String, count: Int = 10, preferredProfileId: String?): Result<List<Track>> =
         topSongs(artist, count)

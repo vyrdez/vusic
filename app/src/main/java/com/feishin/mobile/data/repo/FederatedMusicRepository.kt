@@ -733,8 +733,16 @@ class FederatedMusicRepository internal constructor(
         return backend.artistInfo(id)
     }
 
-    override suspend fun randomSongs(size: Int, genre: String?): Result<List<Track>> {
+    override suspend fun randomSongs(size: Int, genre: String?): Result<List<Track>> =
+        randomSongs(size, genre, profileId = null)
+
+    override suspend fun randomSongs(size: Int, genre: String?, profileId: String?): Result<List<Track>> {
         ensureLoaded()
+        if (profileId != null) {
+            val backend = get(profileId)?.takeIf { it.profile.enabled }
+                ?: return Result.Err("Server unavailable")
+            return backend.randomSongs(size, genre)
+        }
         val settings = readSettings()
         val targets = matchingBackends(settings)
         if (targets.isEmpty()) return Result.Ok(emptyList())
