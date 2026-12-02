@@ -423,4 +423,28 @@ class FederatedMusicRepositoryTest {
         assertTrue(preloaderCalls >= 1)
         assertEquals(listOf("p1"), repo.enabled().map { it.profile.id })
     }
+
+    @Test
+    fun `randomSongs with profileId routes strictly to target backend without cross-backend leakage`() = runTest {
+        val p1 = profile("p1", priority = 0)
+        val p2 = profile("p2", priority = 1)
+        val t1 = sampleTrack("p1", "t1", "P1 Track")
+        val t2 = sampleTrack("p2", "t2", "P2 Track")
+        val b1 = FakeBackend(profile = p1, topSongsList = listOf(t1))
+        val b2 = FakeBackend(profile = p2, topSongsList = listOf(t2))
+        val profiles = MutableStateFlow(listOf(p1, p2))
+        val repo = FederatedMusicRepository(
+            profilesFlow = profiles,
+            backendFactory = { prof, _ -> if (prof.id == "p1") b1 else b2 },
+            settingsProvider = { SettingsStore.Settings() },
+            refresh = LibraryRefresh(),
+            scope = backgroundScope,
+        )
+
+        val scoped = repo.randomSongs(size = 20, genre = "Rock", profileId = "p1")
+        assertTrue(scoped is Result.Ok)
+        assertEquals(listOf(t1), (scoped as Result.Ok).value)
+        assertTrue(b1.calls.contains("randomSongs"))
+        assertFalse(b2.calls.contains("randomSongs"))
+    }
 }

@@ -365,7 +365,7 @@ class OpenSubsonicTest {
         assertEquals(profile.name, genreTracks.single().sourceLabel)
         assertTrue(reqsGenre.any { it.path.endsWith("getSong.view") })
 
-        // 2. Empty getSimilarSongs2 + empty getRandomSongs(genre) -> plain getRandomSongs(null)
+        // 2. Empty getSimilarSongs2 + empty getRandomSongs(genre) -> returns empty Ok (no unfiltered random fallback)
         val (apiPlain, reqsPlain) = createApi { req ->
             when {
                 req.path.endsWith("getSimilarSongs2.view") ->
@@ -382,8 +382,8 @@ class OpenSubsonicTest {
         val backendPlain = newBackend(profile, apiPlain, store, settings, backgroundScope)
         val plainRes = backendPlain.similarSongs(songId = "p1:s1", artistId = null, count = 20)
         assertTrue(plainRes is Result.Ok)
-        assertEquals(GlobalId.format("p1", "s3"), (plainRes as Result.Ok).value.single().id)
-        assertEquals(2, reqsPlain.count { it.path.endsWith("getRandomSongs.view") })
+        assertTrue((plainRes as Result.Ok).value.isEmpty())
+        assertEquals(1, reqsPlain.count { it.path.endsWith("getRandomSongs.view") })
     }
 
     @Test

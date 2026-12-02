@@ -53,15 +53,49 @@ class RadioProgrammerTest {
     }
 
     @Test
-    fun buildBatch_spreadsArtists_maxTwoInARow() {
+    fun buildBatch_spreadsArtists_maxOneInARow() {
+        assertEquals(1, RadioProgrammer.MAX_CONSECUTIVE_SAME_ARTIST)
         val cands = (1..6).map { track("a$it", artist = "Same", artistId = "same") } +
             (1..6).map { track("b$it", artist = "Other", artistId = "other") }
         val out = RadioProgrammer.buildBatch(cands, emptySet(), want = 12)
         assertEquals(12, out.size)
-        var run = 1
         for (i in 1 until out.size) {
-            run = if (out[i].artistId == out[i - 1].artistId) run + 1 else 1
-            assertTrue("3 in a row from ${out[i].artistId} at $i", run <= 2)
+            assertFalse("Adjacent same artist at $i", out[i].artistId == out[i - 1].artistId)
+        }
+    }
+
+    @Test
+    fun buildBatch_tokenSetOverlapAndCapPreventCollaboratorClumping() {
+        val seam = track("seam", artist = "Wuthering Waves", artistId = "ww")
+        val cands = listOf(
+            track("w1", artist = "Wuthering Waves", artistId = "ww1"),
+            track("w2", artist = "Wuthering Waves, lzq", artistId = "ww2"),
+            track("w3", artist = "Wuthering Waves feat. Guest", artistId = "ww3"),
+            track("w4", artist = "Wuthering Waves / Choir", artistId = "ww4"),
+        ) + (1..8).map { track("o$it", artist = "Other $it", artistId = "o$it") }
+        val out = RadioProgrammer.buildBatch(
+            candidates = cands,
+            excludeIds = emptySet(),
+            want = 10,
+            initialLastTrack = seam,
+        )
+        assertEquals(10, out.size)
+        assertFalse(
+            OfflineRadio.sharesArtist(
+                OfflineRadio.spacingArtistTokens(seam),
+                OfflineRadio.spacingArtistTokens(out[0]),
+            ),
+        )
+        val wwCount = out.count { "wuthering waves" in OfflineRadio.spacingArtistTokens(it) }
+        assertTrue("Expected <= 2 Wuthering Waves tracks, got $wwCount", wwCount <= 2)
+        for (i in 1 until out.size) {
+            assertFalse(
+                "Adjacent collaborator overlap at $i: ${out[i - 1].artist} -> ${out[i].artist}",
+                OfflineRadio.sharesArtist(
+                    OfflineRadio.spacingArtistTokens(out[i - 1]),
+                    OfflineRadio.spacingArtistTokens(out[i]),
+                ),
+            )
         }
     }
 

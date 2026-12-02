@@ -18,6 +18,7 @@ import com.feishin.mobile.domain.model.SearchResults
 import com.feishin.mobile.domain.model.StarredCollection
 import com.feishin.mobile.domain.model.Track
 import com.feishin.mobile.domain.repo.MusicDataRepository
+import java.util.Collections
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +43,9 @@ private class RadioFakeRepo(
     var failSimilar: Boolean = false,
     var failAll: Boolean = false,
 ) : MusicDataRepository {
-    val calls = ArrayList<String>()
+    val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val similarArgs: MutableList<Pair<String?, String?>> = Collections.synchronizedList(mutableListOf())
+    val randomProfileIds: MutableList<String?> = Collections.synchronizedList(mutableListOf())
     override suspend fun ping() = Result.Ok(Unit)
     override suspend fun albumList(type: String, size: Int, offset: Int, genre: String?) = Result.Ok(emptyList<com.feishin.mobile.domain.model.Album>())
     override suspend fun artists() = Result.Ok(emptyList<com.feishin.mobile.domain.model.Artist>())
@@ -57,14 +60,18 @@ private class RadioFakeRepo(
     override suspend fun album(id: String): Result<AlbumDetail> = Result.Err("x")
     override suspend fun artist(id: String): Result<ArtistDetail> = Result.Err("x")
     override suspend fun artistInfo(id: String) = Result.Ok(ArtistInfo())
-    override suspend fun randomSongs(size: Int, genre: String?): Result<List<Track>> {
+    override suspend fun randomSongs(size: Int, genre: String?): Result<List<Track>> =
+        randomSongs(size, genre, profileId = null)
+    override suspend fun randomSongs(size: Int, genre: String?, profileId: String?): Result<List<Track>> {
         calls += if (genre != null) "genre:$genre" else "random"
+        randomProfileIds += profileId
         if (failAll) return Result.Err("boom")
         return Result.Ok(if (genre != null) genreRandom else plainRandom)
     }
     override suspend fun topSongs(artist: String, count: Int) = Result.Ok(emptyList<Track>())
     override suspend fun similarSongs(songId: String?, artistId: String?, count: Int): Result<List<Track>> {
         calls += "similar"
+        similarArgs += (songId to artistId)
         if (failAll || failSimilar) return Result.Err("boom")
         return Result.Ok(similar)
     }
@@ -134,27 +141,36 @@ class RadioFetcherTest {
     private val seed = track("seed", artist = "Seed Artist", artistId = "seed-ar", genre = "Rock")
 
     @Test
-    fun similarFillsBatch_noFurtherCalls() = runTest {
+    fun fetchBatch_fetchesAllThreeSourcesInParallel_forwardsSongIdPrimaryGenreAndProfileId() = runTest {
+        val multiGenreSeed = track(
+            id = "p1:seed",
+            artist = "Seed Artist",
+            artistId = "p1:seed-ar",
+            genre = "Electronic; Soundtrack",
+        ).copy(sourceProfileId = "p1")
         val repo = RadioFakeRepo(
-            similar = (1..30).map { track("s$it", artist = "A$it", artistId = "a$it") },
-            genreRandom = (1..30).map { track("g$it") },
-            plainRandom = (1..30).map { track("r$it") },
+            similar = (1..30).map { track("p1:s$it", artist = "Sim$it", artistId = "p1:sa$it") },
+            genreRandom = (1..30).map { track("p1:g$it", artist = "Gen$it", artistId = "p1:ga$it", genre = "Electronic") },
+            plainRandom = (1..30).map { track("p1:r$it", artist = "Rnd$it", artistId = "p1:ra$it", genre = "Jazz") },
         )
-        val out = (RadioFetcher(repo).fetchBatch(seed, setOf("seed")) as Result.Ok).value
+        // Deliberately omit seed.id from excludeIds to verify RadioFetcher always excludes it.
+        val out = (RadioFetcher(repo).fetchBatch(multiGenreSeed, emptySet(), want = 20) as Result.Ok).value
         assertEquals(20, out.size)
-        assertEquals(listOf("similar"), repo.calls)
-        assertTrue(out.none { it.id == "seed" })
+        assertEquals(setOf("similar", "genre:Electronic", "random"), repo.calls.toSet())
+        assertEquals(listOf("p1:seed" to "p1:seed-ar"), repo.similarArgs.toList())
+        assertTrue(repo.randomProfileIds.isNotEmpty() && repo.randomProfileIds.all { it == "p1" })
+        assertTrue(out.none { it.id == "p1:seed" })
     }
 
     @Test
     fun fallbackOrder_similarThenGenreThenRandom() = runTest {
         val repo = RadioFakeRepo(
-            similar = listOf(track("s1")),
-            genreRandom = listOf(track("g1")),
-            plainRandom = listOf(track("r1")),
+            similar = listOf(track("s1", artist = "A1", artistId = "a1")),
+            genreRandom = listOf(track("g1", artist = "A2", artistId = "a2")),
+            plainRandom = listOf(track("r1", artist = "A3", artistId = "a3")),
         )
         val out = (RadioFetcher(repo).fetchBatch(seed, setOf("seed"), want = 3) as Result.Ok).value
-        assertEquals(listOf("similar", "genre:Rock", "random"), repo.calls)
+        assertEquals(setOf("similar", "genre:Rock", "random"), repo.calls.toSet())
         assertEquals(3, out.size)
     }
 
@@ -162,11 +178,11 @@ class RadioFetcherTest {
     fun emptySimilar_fallsThroughSilently() = runTest {
         val repo = RadioFakeRepo(
             similar = emptyList(),
-            genreRandom = (1..25).map { track("g$it") },
+            genreRandom = (1..25).map { track("g$it", artist = "G$it", artistId = "g$it") },
         )
         val out = (RadioFetcher(repo).fetchBatch(seed, emptySet()) as Result.Ok).value
         assertEquals(20, out.size)
-        assertEquals(listOf("similar", "genre:Rock"), repo.calls)
+        assertEquals(setOf("similar", "genre:Rock", "random"), repo.calls.toSet())
     }
 
     @Test
@@ -174,7 +190,7 @@ class RadioFetcherTest {
         val repo = RadioFakeRepo()
         val out = (RadioFetcher(repo).fetchBatch(seed, emptySet()) as Result.Ok).value
         assertTrue(out.isEmpty())
-        assertEquals(listOf("similar", "genre:Rock", "random"), repo.calls)
+        assertEquals(setOf("similar", "genre:Rock", "random"), repo.calls.toSet())
     }
 
     @Test
@@ -188,12 +204,12 @@ class RadioFetcherTest {
     @Test
     fun partialFailure_stillFillsFromWorkingSources() = runTest {
         val repo = RadioFakeRepo(
-            genreRandom = (1..25).map { track("g$it") },
+            genreRandom = (1..25).map { track("g$it", artist = "G$it", artistId = "g$it") },
         )
         repo.failSimilar = true
         val out = (RadioFetcher(repo).fetchBatch(seed, emptySet()) as Result.Ok).value
         assertEquals(20, out.size)
-        assertEquals(listOf("similar", "genre:Rock"), repo.calls)
+        assertEquals(setOf("similar", "genre:Rock", "random"), repo.calls.toSet())
     }
 
     @Test
