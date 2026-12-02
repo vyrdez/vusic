@@ -19,7 +19,7 @@ object RadioProgrammer {
     const val APPEND_THRESHOLD = 3
 
     /** Never play more than this many songs by the same artist back-to-back. */
-    const val MAX_CONSECUTIVE_SAME_ARTIST = 2
+    const val MAX_CONSECUTIVE_SAME_ARTIST = 1
 
     /** How many played song ids are remembered for de-duplication. */
     const val RECENT_HISTORY_CAP = 50
@@ -37,45 +37,90 @@ object RadioProgrammer {
         candidates: List<Track>,
         excludeIds: Set<String>,
         want: Int = BATCH_SIZE,
+        initialLastTrack: Track? = null,
+        seedArtistTokens: Set<String> = emptySet(),
     ): List<Track> {
         if (want <= 0) return emptyList()
-        val fresh = candidates.filter { it.id !in excludeIds }
+        val seenIds = HashSet<String>(candidates.size)
+        val fresh = ArrayList<Track>(candidates.size)
+        for (t in candidates) {
+            if (t.id !in excludeIds && seenIds.add(t.id)) {
+                fresh += t
+            }
+        }
         if (fresh.isEmpty()) return emptyList()
-        // Artist spread: each step picks the eligible artist with the most songs
-        // left (ties keep insertion order). An artist is eligible unless it
-        // would extend the current run past the cap; when only one artist
-        // remains the run is unavoidable and the fallback takes it.
-        val byArtist = LinkedHashMap<String, ArrayDeque<Track>>()
-        for (t in fresh) byArtist.getOrPut(t.artistKey()) { ArrayDeque() }.add(t)
-        val out = ArrayList<Track>(minOf(want, fresh.size))
-        var lastArtist: String? = null
-        var run = 0
-        while (out.size < want && byArtist.isNotEmpty()) {
-            var best: String? = null
-            var bestLeft = -1
-            for ((artist, q) in byArtist) {
-                if (q.isEmpty()) continue
-                if (artist == lastArtist && run >= MAX_CONSECUTIVE_SAME_ARTIST) continue
-                if (q.size > bestLeft) {
-                    best = artist
-                    bestLeft = q.size
+
+        val targetSize = minOf(want, fresh.size)
+        val cap = OfflineRadio.nonSeedArtistCap(want)
+        val tokenCache = HashMap<String, Set<String>>(fresh.size * 2)
+        fun tokensOf(track: Track): Set<String> =
+            tokenCache.getOrPut(track.id) { OfflineRadio.spacingArtistTokens(track) }
+
+        val nonSeedCounts = HashMap<String, Int>()
+        val selected = ArrayList<Track>(targetSize)
+        val deferred = ArrayList<Track>()
+
+        for (t in fresh) {
+            if (selected.size >= targetSize) break
+            val toks = tokensOf(t)
+            val isSeed = seedArtistTokens.isNotEmpty() && OfflineRadio.sharesArtist(toks, seedArtistTokens)
+            if (isSeed || toks.isEmpty() || toks.all { (nonSeedCounts[it] ?: 0) < cap }) {
+                selected += t
+                if (!isSeed) {
+                    for (tok in toks) nonSeedCounts[tok] = (nonSeedCounts[tok] ?: 0) + 1
+                }
+            } else {
+                deferred += t
+            }
+        }
+        if (selected.size < targetSize && deferred.isNotEmpty()) {
+            val need = minOf(targetSize - selected.size, deferred.size)
+            for (i in 0 until need) selected += deferred[i]
+        }
+
+        // Order selected tracks with MAX_CONSECUTIVE_SAME_ARTIST = 1 using token-set overlap
+        // and pigeonhole urgency lookahead so no single artist dominates or clumps.
+        val remainingCounts = HashMap<String, Int>()
+        for (t in selected) {
+            for (tok in tokensOf(t)) {
+                remainingCounts[tok] = (remainingCounts[tok] ?: 0) + 1
+            }
+        }
+
+        val out = ArrayList<Track>(selected.size)
+        var lastTokens: Set<String> = initialLastTrack?.let { OfflineRadio.spacingArtistTokens(it) }.orEmpty()
+
+        while (selected.isNotEmpty() && out.size < want) {
+            var urgentIdx = -1
+            var urgentMaxCount = 0
+            var firstEligibleIdx = -1
+            for (idx in selected.indices) {
+                val cand = selected[idx]
+                val candTokens = tokensOf(cand)
+                if (OfflineRadio.sharesArtist(candTokens, lastTokens)) continue
+                if (firstEligibleIdx < 0) firstEligibleIdx = idx
+                val maxTokCount = candTokens.maxOfOrNull { remainingCounts[it] ?: 0 } ?: 0
+                if (maxTokCount * 2 > selected.size && maxTokCount > urgentMaxCount) {
+                    urgentMaxCount = maxTokCount
+                    urgentIdx = idx
                 }
             }
-            val pick = best ?: byArtist.entries.firstOrNull { it.value.isNotEmpty() }?.key
-            val q = pick?.let { byArtist[it] }
-            if (pick == null || q == null || q.isEmpty()) break
-            out += q.removeFirst()
-            if (q.isEmpty()) byArtist.remove(pick)
-            if (pick == lastArtist) run++ else {
-                lastArtist = pick
-                run = 1
+            val chosenIdx = when {
+                urgentIdx >= 0 -> urgentIdx
+                firstEligibleIdx >= 0 -> firstEligibleIdx
+                else -> 0
             }
+            val chosen = selected.removeAt(chosenIdx)
+            val chosenTokens = tokensOf(chosen)
+            for (tok in chosenTokens) {
+                val next = (remainingCounts[tok] ?: 1) - 1
+                if (next <= 0) remainingCounts.remove(tok) else remainingCounts[tok] = next
+            }
+            out += chosen
+            lastTokens = chosenTokens
         }
         return out
     }
-
-    private fun Track.artistKey(): String =
-        artistId?.takeIf { it.isNotBlank() } ?: artist.ifBlank { "__unknown__" }
 }
 
 /**
