@@ -1,23 +1,31 @@
+<div align="center">
+
+<img src="assets/vusic-icon.svg" width="84" alt="Vusic app icon">
+
 # Vusic
 
-<img src="assets/vusic-icon.svg" width="72" align="right" alt="Vusic app icon">
+**A personal Android music player for [Navidrome](https://www.navidrome.org/), OpenSubsonic, [Jellyfin](https://jellyfin.org/), and Google Drive.**
 
-A personal Android music player for self-hosted [Navidrome](https://www.navidrome.org/),
-OpenSubsonic-compatible, and [Jellyfin](https://jellyfin.org/) servers, plus Google Drive
-libraries, with multi-server profile support and cross-server local playlists.
+Written in Kotlin with Jetpack Compose and Material 3 — multi-server profiles, cross-server local playlists, real-time synced lyrics, and artwork-tinted dynamic themes.
 
-Written in Kotlin with Jetpack Compose and Material 3. Dark by default, with
-System and Light themes.
+[![Latest Release](https://img.shields.io/github/v/release/vyrdez/vusic?style=flat-square&label=Release)](https://github.com/vyrdez/vusic/releases)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white)](#requirements)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](#architecture)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
+
+[Screenshots](#screenshots) • [Features](#what-it-does) • [Install](#installing-a-release) • [Build](#building-from-source) • [Architecture](#architecture)
+
+</div>
 
 ---
 
 ## Screenshots
 
-| | | |
-|:---:|:---:|:---:|
-| <img src="assets/gallery/01-home.png" alt="Home with Speed dial, Listen again and category chips"><br>**Home** | <img src="assets/gallery/02-now-playing.png" alt="Now Playing with artwork-tinted dynamic background and transport controls"><br>**Now Playing** | <img src="assets/gallery/03-synced-lyrics.png" alt="Real-time synced lyrics with blurred artwork background and line highlighting"><br>**Synced Lyrics** |
-| <img src="assets/gallery/04-multiple-backends.png" alt="Multi-backend server setup supporting Navidrome, OpenSubsonic, Jellyfin, and Google Drive"><br>**Multiple Backends** | <img src="assets/gallery/05-lyrics-sources.png" alt="9-provider lyrics sources with drag-to-reorder priority and per-source toggles"><br>**9 Lyrics Sources** | <img src="assets/gallery/06-queue.png" alt="Queue sheet with Radio badge, Save button and drag handles"><br>**Radio & Queue** |
-| <img src="assets/gallery/07-dynamic-theme.png" alt="Light dynamic theme with Quick picks, New releases and blurred mini player"><br>**Dynamic Theme** | <img src="assets/gallery/08-lyrics-settings.png" alt="Lyrics alignment, text size, line gap and romanization settings"><br>**Lyrics & Appearance** | <img src="assets/gallery/09-storage.png" alt="Storage settings with simultaneous downloads, song cache and image cache"><br>**Storage & Cache** |
+| | |
+|:---:|:---:|
+| <img src="assets/gallery/01-home-screen.png" alt="Home Screen — Speed dial, mixes, and your library"><br>**Home Screen** — Speed dial, mixes & quick picks | <img src="assets/gallery/02-auto-fetch-lyrics.png" alt="Auto-fetch lyrics — Synced line by line across nine providers"><br>**Synced Lyrics** — 9 providers with drag-to-reorder priority |
+| <img src="assets/gallery/05-multiple-backends.png" alt="Multiple backends — Navidrome, OpenSubsonic, Jellyfin, and Google Drive"><br>**Multiple Backends** — Navidrome, OpenSubsonic, Jellyfin & Google Drive | <img src="assets/gallery/03-radio-playback.png" alt="Radio playback — Tap once, a balanced queue builds itself"><br>**Radio Playback** — Quota-balanced queue & anti-clumping mixer |
+| <img src="assets/gallery/04-auto-cache.png" alt="Auto cache — Instant playback with smart offline storage"><br>**Auto Cache & Offline** — Smart caching & background downloads | <img src="assets/gallery/06-dynamic-themes.png" alt="Dynamic themes — Color pulled straight from your album art"><br>**Dynamic Themes** — Artwork-tinted Material 3 (Dark, Light & Blur) |
 
 ---
 
