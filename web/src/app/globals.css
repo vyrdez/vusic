@@ -1,23 +1,30 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #08080a;
-  --surface: #111115;
-  --surface-elevated: #18181e;
-  --surface-card: #121216;
-  --ink: #f5f5f7;
-  --ink-muted: #9aa0a6;
-  --ink-subtle: #787e86;
-  --hairline: rgba(255, 255, 255, 0.08);
-  --hairline-strong: rgba(255, 255, 255, 0.14);
+  /* Semantic studio palette — monochrome chrome, dynamic color lives inside the player */
+  --bg: #09090b;
+  --surface: #111114;
+  --surface-raised: #18181c;
+  --ink: #f4f4f6;
+  --ink-muted: #9b9fa8;
+  --ink-subtle: #787d87;
+  --hairline: rgba(255, 255, 255, 0.09);
+  --hairline-strong: rgba(255, 255, 255, 0.16);
+  --cta-bg: #f4f4f6;
+  --cta-ink: #09090b;
 
-  /* Live Dynamic Theme V2 defaults (Starlight Indigo) */
-  --accent: #9ba9ff;
-  --accent-soft: rgba(155, 169, 255, 0.16);
-  --accent-glow: rgba(102, 120, 255, 0.28);
-  --accent-surface: #141628;
-  --accent-deep: #0d0f1b;
-  --accent-on: #090b14;
+  /* Dynamic Theme V2 player tokens (default: Pine & Static / Forest Emerald) */
+  --player-accent: #9adbb9;
+  --player-accent-soft: rgba(154, 219, 185, 0.16);
+  --player-accent-glow: rgba(74, 158, 122, 0.28);
+  --player-surface: #152e25;
+  --player-deep: #0b1713;
+  --player-accent-on: #061810;
+
+  /* Legacy alias for secondary subtle accents in sub-pages */
+  --accent: var(--player-accent);
+  --accent-on: var(--player-accent-on);
+  --accent-soft: var(--player-accent-soft);
 
   /* Motion tokens matching Vusic Motion.kt */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -26,39 +33,69 @@
   --dur-fast: 150ms;
   --dur-normal: 220ms;
   --dur-scheme: 450ms;
+
+  /* Touch target sizing (Modern Web Guidance) */
+  --target-size: 36px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
 }
 
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--ink);
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
 }
 
 html {
   background-color: var(--bg);
   color: var(--ink);
   scroll-behavior: smooth;
+  scroll-padding-top: calc(4.5rem + env(safe-area-inset-top, 0px));
   color-scheme: dark;
 }
 
 body {
   background-color: var(--bg);
   color: var(--ink);
-  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.6;
-  overflow-x: clip;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-h1, h2, h3, h4 {
+img,
+video {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+:where(code) {
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2 {
+  font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
   text-wrap: balance;
   letter-spacing: -0.025em;
 }
 
-p {
+h3,
+h4 {
+  text-wrap: balance;
+  letter-spacing: -0.015em;
+}
+
+p,
+li {
   text-wrap: pretty;
 }
 
@@ -66,16 +103,59 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+/* Fluid container query contexts */
+.hero-stage {
+  container: hero-stage / inline-size;
+}
+
+.track-grid-wrap {
+  container: track-grid / inline-size;
+}
+
+.track-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@container track-grid (inline-size >= 27rem) {
+  .track-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.phone-shell {
+  container: phone-shell / inline-size;
+}
+
+/* Subtle top/bottom fade mask matching Vusic Lyrics edge fade */
+.lyrics-edge-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18%,
+    #000 82%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18%,
+    #000 82%,
+    transparent 100%
+  );
+}
+
 /* Skip link: first focusable element */
 .skip-link {
   position: fixed;
-  top: 12px;
-  left: 12px;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  left: max(12px, env(safe-area-inset-left, 0px));
   z-index: 100;
   padding: 10px 16px;
   border-radius: 999px;
-  background: var(--ink);
-  color: var(--bg);
+  background: var(--cta-bg);
+  color: var(--cta-ink);
   font-size: 14px;
   font-weight: 600;
   transform: translateY(-160%);
@@ -84,11 +164,11 @@ p {
 
 .skip-link:focus {
   transform: translateY(0);
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--player-accent);
   outline-offset: 2px;
 }
 
-/* Tactile press feedback (Emil Kowalski design engineering) */
+/* Tactile press feedback */
 .pressable {
   transition:
     transform 160ms var(--ease-out),
@@ -110,40 +190,14 @@ p {
     box-shadow var(--dur-scheme) var(--ease-out);
 }
 
-.hero-ambient {
-  background:
-    radial-gradient(64% 58% at 72% 38%, var(--accent-glow) 0%, transparent 72%),
-    radial-gradient(48% 42% at 22% 16%, var(--accent-soft) 0%, transparent 68%);
-  transition: background var(--dur-scheme) var(--ease-out), opacity var(--dur-scheme) var(--ease-out);
-}
-
-.accent-pill-glow {
-  box-shadow: 0 0 0 1px var(--accent-soft), 0 12px 36px -14px var(--accent-glow);
-  transition:
-    background-color var(--dur-scheme) var(--ease-out),
-    color var(--dur-scheme) var(--ease-out),
-    box-shadow var(--dur-scheme) var(--ease-out),
-    transform 160ms var(--ease-out);
-}
-
 .surface-card {
-  background: var(--surface-card);
+  background: var(--surface);
   border: 1px solid var(--hairline);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .hover-lift {
-    transition:
-      transform 220ms var(--ease-out),
-      border-color 220ms var(--ease-out),
-      background-color 220ms var(--ease-out);
-  }
-  .hover-lift:hover {
-    transform: translateY(-2px);
-    border-color: var(--hairline-strong);
-  }
-  .pressable-accent:hover {
-    filter: brightness(1.06);
+  .pressable-cta:hover {
+    background-color: #ffffff;
   }
   .pressable-ghost:hover {
     background-color: rgba(255, 255, 255, 0.06);
@@ -154,13 +208,13 @@ p {
   }
 }
 
-/* Range input styled to match Vusic Compose scrubber */
+/* Vusic Compose SeekBar replica */
 input[type="range"].vusic-scrubber {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
-  height: 24px;
+  height: 28px;
 }
 
 input[type="range"].vusic-scrubber::-webkit-slider-runnable-track {
@@ -174,14 +228,14 @@ input[type="range"].vusic-scrubber::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   border-radius: 999px;
-  background: var(--ink);
+  background: #ffffff;
   margin-top: -4px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
   transition: transform 150ms var(--ease-out);
 }
 
 input[type="range"].vusic-scrubber:active::-webkit-slider-thumb {
-  transform: scale(1.22);
+  transform: scale(1.25);
 }
 
 input[type="range"].vusic-scrubber::-moz-range-track {
@@ -194,7 +248,7 @@ input[type="range"].vusic-scrubber::-moz-range-thumb {
   height: 12px;
   border: 0;
   border-radius: 999px;
-  background: var(--ink);
+  background: #ffffff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
 
@@ -233,35 +287,9 @@ input[type="range"].vusic-scrubber::-moz-range-thumb {
   pointer-events: auto;
 }
 
-/* Quota bar entrance wipe */
-.quota-bar {
-  clip-path: inset(0 0 0 0);
-  transition: clip-path 800ms var(--ease-in-out);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  .pressable,
-  .hover-lift,
-  .disclosure-body,
-  .mobile-drawer,
-  .theme-surface,
-  .hero-ambient,
-  .accent-pill-glow,
-  .quota-bar {
-    transition-duration: 150ms !important;
-  }
-  .pressable:active,
-  .hover-lift:hover {
-    transform: none !important;
-  }
-}
-
 /* Focus ring consistency */
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -271,4 +299,30 @@ input[type="range"].vusic-scrubber::-moz-range-thumb {
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .pressable,
+  .disclosure-body,
+  .mobile-drawer,
+  .theme-surface {
+    transition-duration: 150ms !important;
+  }
+  .pressable:active {
+    transform: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .surface-card,
+  button,
+  a {
+    border-color: CanvasText;
+  }
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
 }

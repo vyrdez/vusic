@@ -208,7 +208,12 @@ export default function PrivacyPage() {
             Every permission declared in <code className="font-mono text-[13px] text-[#e5e7eb]">AndroidManifest.xml</code>{" "}
             serves a direct audio playback, offline download, or library feature:
           </p>
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-white/[0.08]">
+          <div
+            className="mt-4 overflow-x-auto rounded-2xl border border-white/[0.08]"
+            tabIndex={0}
+            role="region"
+            aria-label="Android permissions table"
+          >
             <table className="w-full min-w-[560px] text-left text-[13px]">
               <thead className="border-b border-white/[0.08] bg-white/[0.03] text-[#f5f5f7]">
                 <tr>

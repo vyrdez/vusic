@@ -39,12 +39,19 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
   const primaryHref = downloadUrl ?? RELEASES_URL;
 
   return (
-    <header className="sticky top-0 z-50 border-b border-white/[0.08] bg-[#08080a]/80 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-3">
+    <header
+      className="sticky top-0 z-50 border-b border-white/[0.09] bg-[#09090b]/90 backdrop-blur-md"
+      style={{
+        paddingTop: "env(safe-area-inset-top, 0px)",
+        paddingLeft: "env(safe-area-inset-left, 0px)",
+        paddingRight: "env(safe-area-inset-right, 0px)",
+      }}
+    >
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
-            className="pressable inline-flex min-h-[44px] items-center gap-2.5 rounded-full pr-2 text-[#f5f5f7]"
+            className="pressable inline-flex min-h-[44px] items-center gap-2.5 rounded-full pr-2 text-[#f4f4f6]"
             aria-label="Vusic home"
           >
             <Image
@@ -52,20 +59,22 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
               alt=""
               width={28}
               height={28}
-              className="rounded-lg border border-white/15"
+              className="shrink-0 rounded-lg border border-white/15"
               priority
             />
-            <span className="text-[16px] font-semibold tracking-[-0.02em]">Vusic</span>
+            <span className="whitespace-nowrap font-[family-name:var(--font-display)] text-[17px] font-semibold tracking-[-0.02em]">
+              Vusic
+            </span>
           </Link>
           <Link
             href="/changelog"
-            className="pressable hidden rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#9aa0a6] sm:inline-flex"
+            className="pressable hidden shrink-0 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#9b9fa8] sm:inline-flex"
           >
             {latestVersion}
           </Link>
         </div>
 
-        <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex">
           {NAV_LINKS.map((item) => {
             const active = item.isRoute && pathname === item.href;
             return (
@@ -74,8 +83,8 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "nav-link pressable inline-flex min-h-[44px] items-center rounded-full px-3.5 text-[14px] font-medium",
-                  active ? "text-[#f5f5f7]" : "text-[#9aa0a6]",
+                  "nav-link pressable inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[14px] font-medium",
+                  active ? "text-[#f4f4f6]" : "text-[#9b9fa8]",
                 )}
               >
                 {item.label}
@@ -86,22 +95,18 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
             href={REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="nav-link pressable inline-flex min-h-[44px] items-center rounded-full px-3.5 text-[14px] font-medium text-[#9aa0a6]"
+            className="nav-link pressable inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[14px] font-medium text-[#9b9fa8]"
           >
             GitHub
           </a>
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <a
             href={primaryHref}
-            className="pressable pressable-accent hidden min-h-[40px] items-center gap-2 rounded-full px-4 text-[14px] font-semibold sm:inline-flex"
-            style={{
-              backgroundColor: "var(--accent)",
-              color: "var(--accent-on)",
-            }}
+            className="pressable pressable-cta hidden min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full bg-[#f4f4f6] px-4 text-[14px] font-semibold text-[#09090b] sm:inline-flex"
           >
-            <Download className="h-4 w-4" aria-hidden="true" />
+            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Download APK</span>
           </a>
 
@@ -111,18 +116,22 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
             aria-expanded={open}
             aria-controls="mobile-nav"
             onClick={() => setOpen((v) => !v)}
-            className="pressable pressable-ghost inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#f5f5f7] md:hidden"
+            className="pressable pressable-ghost inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/12 bg-white/[0.03] text-[#f4f4f6] lg:hidden"
           >
-            {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+            {open ? (
+              <X className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            )}
           </button>
         </div>
       </div>
 
-      {/* Mobile drawer */}
+      {/* Opaque mobile drawer */}
       <div
         id="mobile-nav"
         data-open={open}
-        className="mobile-drawer absolute inset-x-0 top-16 border-b border-white/[0.12] bg-[#08080a] px-4 pb-5 pt-3 shadow-[0_24px_48px_rgba(0,0,0,0.85)] md:hidden"
+        className="mobile-drawer absolute inset-x-0 top-full border-b border-white/[0.12] bg-[#09090b] px-4 pb-5 pt-3 shadow-[0_24px_48px_rgba(0,0,0,0.85)] lg:hidden"
       >
         <nav aria-label="Mobile" className="flex flex-col gap-1">
           {NAV_LINKS.map((item) => {
@@ -135,9 +144,7 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
                 onClick={() => setOpen(false)}
                 className={cn(
                   "pressable flex min-h-[44px] items-center rounded-xl px-3.5 text-[15px] font-medium",
-                  active
-                    ? "bg-white/[0.08] text-[#f5f5f7]"
-                    : "text-[#c4c8ce]",
+                  active ? "bg-white/[0.08] text-[#f4f4f6]" : "text-[#c4c8ce]",
                 )}
               >
                 {item.label}
@@ -154,11 +161,7 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
           </a>
           <a
             href={primaryHref}
-            className="pressable mt-2 flex min-h-[46px] items-center justify-center gap-2 rounded-full px-4 text-[15px] font-semibold"
-            style={{
-              backgroundColor: "var(--accent)",
-              color: "var(--accent-on)",
-            }}
+            className="pressable mt-2 flex min-h-[46px] items-center justify-center gap-2 rounded-full bg-[#f4f4f6] px-4 text-[15px] font-semibold text-[#09090b]"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>Download {latestVersion} APK</span>

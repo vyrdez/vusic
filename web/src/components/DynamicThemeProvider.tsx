@@ -33,12 +33,12 @@ export function DynamicThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty("--accent", activeTrack.theme.accent);
-    root.style.setProperty("--accent-soft", activeTrack.theme.accentSoft);
-    root.style.setProperty("--accent-glow", activeTrack.theme.accentGlow);
-    root.style.setProperty("--accent-surface", activeTrack.theme.accentSurface);
-    root.style.setProperty("--accent-deep", activeTrack.theme.accentDeep);
-    root.style.setProperty("--accent-on", activeTrack.theme.accentOn);
+    root.style.setProperty("--player-accent", activeTrack.theme.accent);
+    root.style.setProperty("--player-accent-soft", activeTrack.theme.accentSoft);
+    root.style.setProperty("--player-accent-glow", activeTrack.theme.accentGlow);
+    root.style.setProperty("--player-surface", activeTrack.theme.accentSurface);
+    root.style.setProperty("--player-deep", activeTrack.theme.accentDeep);
+    root.style.setProperty("--player-accent-on", activeTrack.theme.accentOn);
   }, [activeTrack]);
 
   const value = useMemo<DynamicThemeContextValue>(() => {

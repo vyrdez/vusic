@@ -1,58 +1,48 @@
-import { Cloud, FolderOpen, HardDrive, Radio, Server } from "lucide-react";
 import { BACKENDS } from "@/data/vusic";
-
-const ICONS = [Server, Radio, HardDrive, Cloud, FolderOpen];
 
 export function BackendsStrip() {
   return (
     <section
       aria-labelledby="backends-heading"
-      className="border-b border-white/[0.06] bg-[#0a0a0d] py-16 sm:py-20"
+      className="border-b border-white/[0.08] bg-[#09090b] py-16 sm:py-20"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
-            <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#8f969e]">
-              Multi-backend federation
+            <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#8d929c]">
+              Supported sources
             </p>
             <h2
               id="backends-heading"
-              className="mt-2 text-[clamp(1.65rem,3vw,2.25rem)] font-semibold tracking-[-0.03em] text-[#f5f5f7]"
+              className="mt-2 font-semibold tracking-[-0.03em] text-[#f4f4f6]"
+              style={{ fontSize: "clamp(1.55rem, 1.15rem + 1.4vw, 2.2rem)" }}
             >
-              One player for every library you own.
+              Five backends, one library view.
             </h2>
           </div>
-          <p className="max-w-md text-[15px] text-[#9aa0a6]">
-            Two-stage automatic failover switches between live server profiles after a 30 s
-            circuit-breaker cooldown. Cross-server playlists combine tracks from any source.
+          <p className="max-w-md text-[15px] text-[#9b9fa8]">
+            Automatic failover switches between live server profiles after a 30 s circuit-breaker
+            cooldown. Cross-server playlists combine tracks from any source.
           </p>
         </div>
 
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {BACKENDS.map((backend, idx) => {
-            const Icon = ICONS[idx] ?? Server;
-            const isDrive = backend.name === "Google Drive";
-            return (
-              <article
-                key={backend.name}
-                className="surface-card hover-lift flex flex-col rounded-2xl p-5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]"
-                    style={{ color: isDrive ? "#7ce8b9" : "var(--accent)" }}
-                  >
-                    <Icon className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                </div>
-                <h3 className="mt-4 text-[16px] font-semibold text-[#f5f5f7]">{backend.name}</h3>
-                <p className="mt-1 font-mono text-[11px] text-[#9aa0a6]">{backend.badge}</p>
-                <p className="mt-3 text-[14px] leading-relaxed text-[#a8aeb6]">
-                  {backend.description}
-                </p>
-              </article>
-            );
-          })}
+        {/* Hairline-divided architectural ledger instead of generic floating icon boxes */}
+        <div className="mt-10 grid grid-cols-1 divide-y divide-white/[0.09] border-y border-white/[0.09] sm:grid-cols-2 lg:grid-cols-5 lg:divide-x lg:divide-y-0">
+          {BACKENDS.map((backend, idx) => (
+            <article
+              key={backend.name}
+              className="flex min-w-0 flex-col py-6 sm:px-5 sm:first:pl-0 lg:px-6 lg:first:pl-0 lg:last:pr-0"
+            >
+              <span className="font-mono text-[12px] text-[#787d87] tabular-nums">
+                {String(idx + 1).padStart(2, "0")}
+              </span>
+              <h3 className="mt-2 text-[17px] font-semibold text-[#f4f4f6]">{backend.name}</h3>
+              <p className="mt-1 font-mono text-[11px] text-[#9b9fa8]">{backend.badge}</p>
+              <p className="mt-3 text-[14px] leading-relaxed text-[#a7abb4]">
+                {backend.description}
+              </p>
+            </article>
+          ))}
         </div>
       </div>
     </section>

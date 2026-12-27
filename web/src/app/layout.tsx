@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Bricolage_Grotesque, DM_Sans, JetBrains_Mono } from "next/font/google";
 import { DynamicThemeProvider } from "@/components/DynamicThemeProvider";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
@@ -7,24 +7,32 @@ import { SITE_URL } from "@/data/vusic";
 import { getLatestRelease } from "@/lib/github";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
+const bricolage = Bricolage_Grotesque({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const dmSans = DM_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-jakarta",
+  variable: "--font-sans",
   display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
-  variable: "--font-jetbrains-mono",
+  variable: "--font-mono",
   display: "swap",
 });
 
 export const viewport: Viewport = {
-  themeColor: "#08080a",
+  themeColor: "#09090b",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export const metadata: Metadata = {
@@ -80,8 +88,11 @@ export default async function RootLayout({
   const latest = await getLatestRelease();
 
   return (
-    <html lang="en" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#08080a] text-[#f5f5f7] antialiased">
+    <html
+      lang="en"
+      className={`${bricolage.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
+    >
+      <body className="min-h-dvh bg-[#09090b] text-[#f4f4f6] antialiased">
         <DynamicThemeProvider>
           <a href="#main-content" className="skip-link">
             Skip to content
