@@ -203,10 +203,9 @@ export function HeroPlayground({
             One native Android player for your own music.
           </h1>
 
-          <p className="mt-5 max-w-2xl text-[17px] leading-[1.65] text-[#a7abb4]">
-            Connect Navidrome, OpenSubsonic, Jellyfin, read-only Google Drive folders, or local
-            device files. Written in Kotlin and Jetpack Compose with artwork-tinted dynamic
-            themes, 9-provider synced lyrics, and offline caching.
+          <p className="mt-5 max-w-xl text-[17px] leading-[1.6] text-[#a7abb4]">
+            Navidrome, OpenSubsonic, Jellyfin, Google Drive, and local files—built natively in
+            Kotlin and Jetpack Compose.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">

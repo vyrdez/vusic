@@ -155,33 +155,28 @@ export const FALLBACK_RELEASES: VusicRelease[] = [
 export const BACKENDS = [
   {
     name: "Navidrome",
-    badge: "Native + OpenSubsonic",
-    description:
-      "Connect self-hosted Navidrome instances with encrypted credentials, ReplayGain metadata, instant mixes, and scrobbling.",
+    badge: "Native",
+    description: "Full sync, ReplayGain, mixes, and scrobbling.",
   },
   {
     name: "OpenSubsonic",
-    badge: "Subsonic API v1.16+",
-    description:
-      "Compatible with Gonic, Ampache, LMS, and other servers implementing the public OpenSubsonic API specification.",
+    badge: "API v1.16+",
+    description: "Works with Gonic, Ampache, and LMS servers.",
   },
   {
     name: "Jellyfin",
-    badge: "Direct audio stream",
-    description:
-      "Stream albums, artists, and track-level InstantMix radio straight from your Jellyfin server alongside Subsonic profiles.",
+    badge: "Direct stream",
+    description: "Albums, artists, and InstantMix radio.",
   },
   {
     name: "Google Drive",
-    badge: "Read-only · drive.readonly",
-    description:
-      "Indexes and streams your own audio folders using read-only OAuth access and HTTP Range tag parsing. Vusic never edits, uploads, or deletes Drive files.",
+    badge: "Read-only",
+    description: "Stream your own folders. Never edits or deletes files.",
   },
   {
     name: "Device Files",
-    badge: "Offline local library",
-    description:
-      "Browse and play local Songs, Albums, and Artists stored on Android without any server account required.",
+    badge: "Local",
+    description: "Play offline audio stored on your phone.",
   },
 ] as const;
 
@@ -225,10 +220,10 @@ export const LYRICS_PROVIDERS = [
 ] as const;
 
 export const RADIO_QUOTAS = [
-  { label: "Seed artist", pct: 25, color: "#9BA9FF", note: "Spaced evenly, never slot 0 when non-seed exists" },
-  { label: "Similar artists", pct: 40, color: "#7CE8B9", note: "Track-level InstantMix & OpenSubsonic similarity" },
-  { label: "Genre & era", pct: 25, color: "#F6B48F", note: "Matches primary genre within ±10 year window" },
-  { label: "Library discovery", pct: 10, color: "#7DD3FC", note: "Profile-scoped randoms with anti-clumping caps" },
+  { label: "Seed artist", pct: 25, color: "#9BA9FF", note: "Evenly spaced" },
+  { label: "Similar artists", pct: 40, color: "#7CE8B9", note: "Server & local similarity" },
+  { label: "Genre & era", pct: 25, color: "#F6B48F", note: "±10 year window" },
+  { label: "Discovery", pct: 10, color: "#7DD3FC", note: "Anti-clumping randoms" },
 ] as const;
 
 export const ANDROID_PERMISSIONS = [
