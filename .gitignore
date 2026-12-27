@@ -46,6 +46,8 @@ nd_test.properties
 # development artifact and remains ignored above.
 !/assets/gallery/
 !/assets/gallery/**
+!/web/public/
+!/web/public/**
 
 # OS / editor noise
 Thumbs.db
@@ -67,3 +69,9 @@ run_emulator_gui.bat
 graphify-out/
 docs/
 tools/
+
+# Website (web/)
+/web/node_modules/
+/web/.next/
+/web/out/
+/web/.vercel/
