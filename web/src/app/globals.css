@@ -55,7 +55,6 @@
 html {
   background-color: var(--bg);
   color: var(--ink);
-  scroll-behavior: smooth;
   scroll-padding-top: calc(4.5rem + env(safe-area-inset-top, 0px));
   color-scheme: dark;
 }
@@ -113,6 +112,7 @@ li {
 }
 
 .track-grid {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr;
   gap: 0.75rem;
@@ -122,6 +122,21 @@ li {
   .track-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+@keyframes route-enter {
+  from {
+    opacity: 0.68;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.route-enter {
+  animation: route-enter 200ms var(--ease-out) both;
 }
 
 .phone-shell {
@@ -306,14 +321,22 @@ input[type="range"].vusic-scrubber::-moz-range-thumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
+  @keyframes route-enter {
+    from {
+      opacity: 0.88;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .route-enter {
+    animation-duration: 120ms;
   }
   .pressable,
   .disclosure-body,
   .mobile-drawer,
   .theme-surface {
-    transition-duration: 150ms !important;
+    transition-duration: 120ms !important;
   }
   .pressable:active {
     transform: none !important;

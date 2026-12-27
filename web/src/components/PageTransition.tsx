@@ -1,80 +1,58 @@
 "use client";
 
-import { motion } from "motion/react";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
-
-const SCROLL_PREFIX = "vusic-scroll:";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  readRouteScroll,
+  saveRouteScroll,
+} from "@/lib/scrollMemory";
 
 export function PageTransition({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const prevPathRef = useRef<string>(pathname);
+  const pathMountedAtRef = useRef<number>(Date.now());
 
-  // Disable erratic native scroll restoration so we restore each route cleanly where left off
+  // Disable browser auto-scroll restoration so it never fights our exact route scroll memory
   useEffect(() => {
     if ("scrollRestoration" in window.history) {
       window.history.scrollRestoration = "manual";
     }
   }, []);
 
-  // Track exact scroll offset per route so returning to a tab picks up where you left off
-  useEffect(() => {
-    const key = `${SCROLL_PREFIX}${pathname}`;
-    let rafId = 0;
+  // Synchronously jump to the route's exact saved scroll offset (0 for unvisited routes)
+  useLayoutEffect(() => {
+    if (prevPathRef.current === pathname) return;
+    prevPathRef.current = pathname;
+    pathMountedAtRef.current = Date.now();
 
-    const saveScroll = () => {
-      if (rafId) return;
+    if (!window.location.hash) {
+      const targetY = readRouteScroll(pathname);
+      window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
+    }
+  }, [pathname]);
+
+  // Save scroll position for the active route while settled
+  useEffect(() => {
+    let rafId = 0;
+    const onScroll = () => {
+      // Ignore synthetic scroll event fired by our own synchronous jump right after mount
+      if (Date.now() - pathMountedAtRef.current < 80 || rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        try {
-          window.sessionStorage.setItem(key, String(Math.round(window.scrollY)));
-        } catch {
-          // Ignore storage errors
-        }
+        saveRouteScroll(pathname);
       });
     };
 
-    window.addEventListener("scroll", saveScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      window.removeEventListener("scroll", saveScroll);
+      window.removeEventListener("scroll", onScroll);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [pathname]);
 
-  // Restore scroll position when navigating between routes (unless URL specifies a hash)
-  useEffect(() => {
-    if (prevPathRef.current === pathname) return;
-    prevPathRef.current = pathname;
-
-    if (window.location.hash) {
-      return;
-    }
-
-    const key = `${SCROLL_PREFIX}${pathname}`;
-    let savedY = 0;
-    try {
-      const raw = window.sessionStorage.getItem(key);
-      if (raw) savedY = Math.max(0, Number(raw) || 0);
-    } catch {
-      savedY = 0;
-    }
-
-    const timer = window.setTimeout(() => {
-      window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
-    }, 30);
-
-    return () => window.clearTimeout(timer);
-  }, [pathname]);
-
   return (
-    <motion.div
-      key={pathname}
-      initial={{ opacity: 0.01, transform: "translateY(10px)", filter: "blur(4px)" }}
-      animate={{ opacity: 1, transform: "translateY(0px)", filter: "blur(0px)" }}
-      transition={{ duration: 0.34, ease: [0.23, 1, 0.32, 1] }}
-      style={{ willChange: "transform, opacity, filter" }}
-    >
+    <div key={pathname} className="route-enter">
       {children}
-    </motion.div>
+    </div>
   );
 }

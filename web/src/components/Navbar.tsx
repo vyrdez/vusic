@@ -1,12 +1,12 @@
 "use client";
 
-import { motion } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Download, Menu, X } from "lucide-react";
 import { RELEASES_URL, REPO_URL } from "@/data/vusic";
+import { saveRouteScroll } from "@/lib/scrollMemory";
 import { cn } from "@/lib/utils";
 
 interface NavbarProps {
@@ -15,27 +15,34 @@ interface NavbarProps {
 }
 
 const NAV_LINKS = [
-  { href: "/#features", id: "features", label: "Features", isRoute: false },
-  { href: "/docs", id: "docs", label: "Docs", isRoute: true },
-  { href: "/changelog", id: "changelog", label: "Changelog", isRoute: true },
-  { href: "/privacy", id: "privacy", label: "Privacy", isRoute: true },
+  { href: "/", label: "Home" },
+  { href: "/docs", label: "Docs" },
+  { href: "/changelog", label: "Changelog" },
+  { href: "/privacy", label: "Privacy" },
 ];
+
+interface PillMetrics {
+  left: number;
+  width: number;
+  ready: boolean;
+}
 
 export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const [hash, setHash] = useState("");
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const [pill, setPill] = useState<PillMetrics>({ left: 0, width: 0, ready: false });
+  const [animatePill, setAnimatePill] = useState(false);
 
+  const navRef = useRef<HTMLElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+
+  // Clear optimistic target as soon as the router lands on the new pathname
   useEffect(() => {
     setOpen(false);
-    setHash(typeof window !== "undefined" ? window.location.hash : "");
+    setPendingHref(null);
   }, [pathname]);
-
-  useEffect(() => {
-    const syncHash = () => setHash(window.location.hash);
-    window.addEventListener("hashchange", syncHash);
-    return () => window.removeEventListener("hashchange", syncHash);
-  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -45,22 +52,70 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const activeNavId =
-    pathname === "/docs"
-      ? "docs"
-      : pathname === "/changelog"
-        ? "changelog"
-        : pathname === "/privacy"
-          ? "privacy"
-          : pathname === "/" && hash === "#features"
-            ? "features"
-            : null;
+  // Determine active route tab (optimistically uses pendingHref at 0ms on click)
+  const effectivePath = pendingHref ?? pathname;
+  const activeHref = NAV_LINKS.some((l) => l.href === effectivePath) ? effectivePath : null;
+
+  const measurePill = useCallback(() => {
+    if (!activeHref) {
+      setPill((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    const el = linkRefs.current[activeHref];
+    if (!el) return;
+    setPill({
+      left: el.offsetLeft,
+      width: el.offsetWidth,
+      ready: true,
+    });
+  }, [activeHref]);
+
+  useLayoutEffect(() => {
+    measurePill();
+  }, [measurePill]);
+
+  // Enable CSS transition only after first paint so the pill never flies in from x=0 on load
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => setAnimatePill(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  // Keep pill aligned across window resizes and font shifts
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measurePill());
+    ro.observe(navEl);
+    window.addEventListener("resize", measurePill);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measurePill);
+    };
+  }, [measurePill]);
+
+  function handleNavClick(href: string) {
+    saveRouteScroll(pathname);
+    // Drive the white pill imperatively at 0ms so it glides immediately on click
+    const el = linkRefs.current[href];
+    const pillEl = pillRef.current;
+    if (el && pillEl) {
+      pillEl.style.transition =
+        "transform 220ms cubic-bezier(0.23, 1, 0.32, 1), width 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms ease";
+      pillEl.style.width = `${el.offsetWidth}px`;
+      pillEl.style.transform = `translate3d(${el.offsetLeft}px, 0, 0)`;
+      pillEl.style.opacity = "1";
+    }
+    if (href !== pathname) {
+      setPendingHref(href);
+    }
+    setOpen(false);
+  }
 
   const primaryHref = downloadUrl ?? RELEASES_URL;
 
   return (
     <header
-      className="sticky top-0 z-50 border-b border-white/[0.09] bg-[#09090b]/90 backdrop-blur-md"
+      className="sticky top-0 z-50 border-b border-white/[0.09] bg-[#09090b]/92 backdrop-blur-md"
       style={{
         paddingTop: "env(safe-area-inset-top, 0px)",
         paddingLeft: "env(safe-area-inset-left, 0px)",
@@ -71,7 +126,8 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
         <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
-            onClick={() => setHash("")}
+            scroll={false}
+            onClick={() => handleNavClick("/")}
             className="pressable inline-flex min-h-[44px] items-center gap-2.5 rounded-full pr-2 text-[#f4f4f6]"
             aria-label="Vusic home"
           >
@@ -89,37 +145,52 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
           </Link>
           <Link
             href="/changelog"
+            scroll={false}
+            onClick={() => handleNavClick("/changelog")}
             className="pressable hidden shrink-0 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#9b9fa8] sm:inline-flex"
           >
             {latestVersion}
           </Link>
         </div>
 
-        <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex">
+        {/* Pure CSS-measured sliding white pill (zero layoutId wobble or flicker) */}
+        <nav
+          ref={navRef}
+          aria-label="Primary"
+          className="relative hidden items-center gap-1 lg:flex"
+        >
+          <span
+            ref={pillRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 z-0 rounded-full bg-[#f4f4f6]"
+            style={{
+              width: `${pill.width}px`,
+              transform: `translate3d(${pill.left}px, 0, 0)`,
+              opacity: pill.ready ? 1 : 0,
+              transition: animatePill
+                ? "transform 220ms cubic-bezier(0.23, 1, 0.32, 1), width 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms ease"
+                : "none",
+            }}
+          />
+
           {NAV_LINKS.map((item) => {
-            const active = activeNavId === item.id;
+            const active = activeHref === item.href;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={() => {
-                  if (item.id === "features") setHash("#features");
+                scroll={false}
+                ref={(node) => {
+                  linkRefs.current[item.href] = node;
                 }}
-                aria-current={item.isRoute && active ? "page" : undefined}
+                onClick={() => handleNavClick(item.href)}
+                aria-current={pathname === item.href ? "page" : undefined}
                 className={cn(
-                  "pressable relative inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-full px-4 text-[14px] font-medium",
+                  "pressable relative z-10 inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-full px-4 text-[14px] font-medium",
                   active ? "text-[#09090b]" : "nav-link text-[#9b9fa8]",
                 )}
               >
-                {active ? (
-                  <motion.span
-                    layoutId="nav-active-pill"
-                    transition={{ type: "spring", stiffness: 420, damping: 34, mass: 0.8 }}
-                    className="absolute inset-0 z-0 rounded-full bg-[#f4f4f6]"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <span className="relative z-10">{item.label}</span>
+                {item.label}
               </Link>
             );
           })}
@@ -127,7 +198,7 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
             href={REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="nav-link pressable inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-full px-4 text-[14px] font-medium text-[#9b9fa8]"
+            className="nav-link pressable relative z-10 inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-full px-4 text-[14px] font-medium text-[#9b9fa8]"
           >
             GitHub
           </a>
@@ -167,13 +238,14 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
       >
         <nav aria-label="Mobile" className="flex flex-col gap-1">
           {NAV_LINKS.map((item) => {
-            const active = activeNavId === item.id;
+            const active = activeHref === item.href;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                aria-current={item.isRoute && active ? "page" : undefined}
-                onClick={() => setOpen(false)}
+                scroll={false}
+                aria-current={pathname === item.href ? "page" : undefined}
+                onClick={() => handleNavClick(item.href)}
                 className={cn(
                   "pressable flex min-h-[44px] items-center rounded-xl px-3.5 text-[15px] font-medium",
                   active ? "bg-[#f4f4f6] text-[#09090b]" : "text-[#c4c8ce]",
