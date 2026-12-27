@@ -287,10 +287,14 @@ input[type="range"].vusic-scrubber::-moz-range-thumb {
   pointer-events: auto;
 }
 
-/* Focus ring consistency */
+/* Focus ring consistency — keyboard navigation only, clean pill-matched corners */
 :focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid rgba(244, 244, 246, 0.72);
   outline-offset: 2px;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
 }
 
 /* Hide scrollbars inside horizontal pill rows */

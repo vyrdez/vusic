@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useDynamicTheme } from "@/components/DynamicThemeProvider";
-import { SHOWCASE_TRACKS, type PlayerBgStyle } from "@/data/tracks";
+import { SHOWCASE_TRACKS } from "@/data/tracks";
 import { RELEASES_URL } from "@/data/vusic";
 import { cn, formatBytes, formatTime } from "@/lib/utils";
 
@@ -31,70 +32,59 @@ interface HeroPlaygroundProps {
   apkSizeBytes?: number;
 }
 
-const BG_STYLES: { id: PlayerBgStyle; label: string }[] = [
-  { id: "default", label: "Default" },
-  { id: "gradient", label: "Gradient" },
-  { id: "blur", label: "Blur" },
-];
-
 export function HeroPlayground({
   latestVersion,
   downloadUrl,
   apkSizeBytes,
 }: HeroPlaygroundProps) {
-  const { activeTrack, setActiveTrackId, nextTrack, prevTrack, bgStyle, setBgStyle } =
-    useDynamicTheme();
-  const [tab, setTab] = useState<"song" | "lyrics">("song");
-  const [playing, setPlaying] = useState(true);
-  const [elapsed, setElapsed] = useState(activeTrack.initialTimeSec);
-  const [favorites, setFavorites] = useState<Record<string, boolean>>({
-    "pine-and-static": true,
-  });
-  const [saved, setSaved] = useState<Record<string, boolean>>({});
-  const [downloaded, setDownloaded] = useState<Record<string, boolean>>({
-    "pine-and-static": true,
-  });
+  const {
+    activeTrack,
+    setActiveTrackId,
+    nextTrack,
+    prevTrack,
+    tab,
+    setTab,
+    playing,
+    setPlaying,
+    elapsed,
+    setElapsed,
+    favorites,
+    toggleFavorite,
+    saved,
+    toggleSaved,
+    downloaded,
+    toggleDownloaded,
+    shuffleOn,
+    toggleShuffle,
+    repeatOn,
+    toggleRepeat,
+    setPlaygroundInView,
+  } = useDynamicTheme();
+
   const [shareCopied, setShareCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [shuffleOn, setShuffleOn] = useState(false);
-  const [repeatOn, setRepeatOn] = useState(false);
-  const [inView, setInView] = useState(true);
-  const [reducedMotion, setReducedMotion] = useState(false);
   const phoneRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setElapsed(activeTrack.initialTimeSec);
     setMenuOpen(false);
-  }, [activeTrack]);
+  }, [activeTrack.id]);
 
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-
+  // Pause simulated playback when scrolled off-screen
   useEffect(() => {
     const el = phoneRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
-        setInView(entries[0]?.isIntersecting ?? true);
+        setPlaygroundInView(entries[0]?.isIntersecting ?? true);
       },
       { threshold: 0.1 },
     );
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!playing || !inView || reducedMotion) return;
-    const id = window.setInterval(() => {
-      setElapsed((prev) => (prev + 1 >= activeTrack.durationSec ? 0 : prev + 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [playing, inView, reducedMotion, activeTrack.durationSec]);
+    return () => {
+      observer.disconnect();
+      setPlaygroundInView(false);
+    };
+  }, [setPlaygroundInView]);
 
   const activeLyricIdx = useMemo(() => {
     let idx = 0;
@@ -178,15 +168,24 @@ export function HeroPlayground({
             </Link>
           </p>
 
-          {/* Spacious 2x2 Track Option Pills (container-query driven) */}
+          {/* Spacious 2x2 Track Option Pills with gliding highlight indicator */}
           <div className="mt-10 border-t border-white/[0.09] pt-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-[13px] font-medium text-[#c9cdd4]">
                 Preview Dynamic Theme V2
               </p>
-              <p className="font-mono text-[12px] text-[#8d929c]">
-                {activeTrack.theme.label}
-              </p>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.p
+                  key={activeTrack.id}
+                  initial={{ opacity: 0, transform: "translateY(4px)" }}
+                  animate={{ opacity: 1, transform: "translateY(0px)" }}
+                  exit={{ opacity: 0, transform: "translateY(-4px)" }}
+                  transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+                  className="font-mono text-[12px] text-[#9b9fa8]"
+                >
+                  {activeTrack.theme.label}
+                </motion.p>
+              </AnimatePresence>
             </div>
 
             <div className="track-grid-wrap mt-3.5">
@@ -203,29 +202,30 @@ export function HeroPlayground({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setActiveTrackId(track.id)}
-                      className={cn(
-                        "pressable theme-surface flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl border px-4 py-3 text-left",
-                        selected
-                          ? "bg-white/[0.06] text-[#f4f4f6]"
-                          : "border-white/[0.09] bg-[#111114] text-[#b5b9c2]",
-                      )}
-                      style={
-                        selected
-                          ? {
-                              borderColor: track.theme.accent,
-                              backgroundColor: track.theme.accentSoft,
-                            }
-                          : undefined
-                      }
+                      className="pressable relative flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl border border-white/[0.09] bg-[#111114] px-4 py-3 text-left"
                     >
+                      {/* Gliding highlight ring + soft tint that physically moves across cards */}
+                      {selected ? (
+                        <motion.span
+                          layoutId="active-track-highlight"
+                          transition={{ type: "spring", stiffness: 360, damping: 32, mass: 0.9 }}
+                          className="pointer-events-none absolute -inset-[1px] rounded-2xl border-[1.5px]"
+                          style={{
+                            borderColor: track.theme.accent,
+                            backgroundColor: track.theme.accentSoft,
+                          }}
+                          aria-hidden="true"
+                        />
+                      ) : null}
+
                       <Image
                         src={track.coverSrc}
                         alt=""
                         width={48}
                         height={48}
-                        className="h-12 w-12 shrink-0 rounded-xl border border-white/15 object-cover"
+                        className="relative z-10 h-12 w-12 shrink-0 rounded-xl border border-white/15 object-cover"
                       />
-                      <span className="min-w-0 flex-1">
+                      <span className="relative z-10 min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-semibold leading-snug text-[#f4f4f6]">
                           {track.title}
                         </span>
@@ -233,18 +233,27 @@ export function HeroPlayground({
                           {track.artist} · {track.backend}
                         </span>
                       </span>
-                      {selected ? (
-                        <span
-                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
-                          style={{
-                            backgroundColor: track.theme.accent,
-                            color: track.theme.accentOn,
-                          }}
-                          aria-label="Selected"
-                        >
-                          <Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
-                        </span>
-                      ) : null}
+                      <span className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center">
+                        <AnimatePresence initial={false}>
+                          {selected ? (
+                            <motion.span
+                              key="check"
+                              initial={{ opacity: 0, transform: "scale(0.85)" }}
+                              animate={{ opacity: 1, transform: "scale(1)" }}
+                              exit={{ opacity: 0, transform: "scale(0.85)" }}
+                              transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-full"
+                              style={{
+                                backgroundColor: track.theme.accent,
+                                color: track.theme.accentOn,
+                              }}
+                              aria-label="Selected"
+                            >
+                              <Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+                            </motion.span>
+                          ) : null}
+                        </AnimatePresence>
+                      </span>
                     </button>
                   );
                 })}
@@ -253,54 +262,52 @@ export function HeroPlayground({
           </div>
         </div>
 
-        {/* Right: 1-to-1 Vusic NowPlayingScreen replica */}
+        {/* Right: FIXED-HEIGHT 1-to-1 Vusic NowPlayingScreen replica */}
         <div ref={phoneRef} className="flex flex-col items-center lg:col-span-5">
           <div
             className="phone-shell relative w-full max-w-[348px] rounded-[42px] border border-white/[0.14] bg-[#0a0a0c] p-[8px]"
             style={{
-              boxShadow: "0 36px 80px -28px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255,255,255,0.12)",
+              boxShadow:
+                "0 36px 80px -28px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255,255,255,0.12)",
             }}
           >
+            {/* Fixed height h-[648px] prevents the phone from ever resizing on Song ↔ Lyrics */}
             <div
-              className="theme-surface relative flex min-h-[640px] flex-col overflow-hidden rounded-[34px] text-white"
-              style={{
-                backgroundColor:
-                  bgStyle === "default" ? "#0f0f0f" : activeTrack.theme.accentDeep,
-              }}
+              className="theme-surface relative flex h-[648px] flex-col overflow-hidden rounded-[34px] text-white"
+              style={{ backgroundColor: activeTrack.theme.accentDeep }}
             >
-              {/* Backdrop layer matching Vusic Default / Gradient / Blur */}
-              {bgStyle === "gradient" ? (
-                <div
-                  className="pointer-events-none absolute inset-0 transition-opacity duration-500"
-                  style={{
-                    background: `linear-gradient(180deg, ${activeTrack.theme.accentSurface} 0%, #0f0f0f 85%)`,
-                  }}
-                  aria-hidden="true"
-                />
-              ) : null}
-
-              {bgStyle === "blur" ? (
-                <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-                  <Image
-                    src={activeTrack.coverSrc}
-                    alt=""
-                    fill
-                    sizes="348px"
-                    className="scale-125 object-cover opacity-55 blur-[14px]"
-                  />
-                  <div
+              {/* Crossfading blurred artwork backdrop matching Vusic BlurScrim */}
+              <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+                <AnimatePresence initial={false}>
+                  <motion.div
+                    key={activeTrack.id}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
                     className="absolute inset-0"
-                    style={{
-                      background: `linear-gradient(180deg, rgba(10,10,12,0.34) 0%, ${activeTrack.theme.accentDeep}cc 68%, ${activeTrack.theme.accentDeep}ee 100%)`,
-                    }}
-                  />
-                </div>
-              ) : null}
+                  >
+                    <Image
+                      src={activeTrack.coverSrc}
+                      alt=""
+                      fill
+                      sizes="348px"
+                      className="scale-125 object-cover opacity-55 blur-[14px]"
+                    />
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background: `linear-gradient(180deg, rgba(10,10,12,0.34) 0%, ${activeTrack.theme.accentDeep}cc 68%, ${activeTrack.theme.accentDeep}ee 100%)`,
+                      }}
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              </div>
 
               {/* Foreground content */}
-              <div className="relative z-10 flex flex-1 flex-col px-4 pt-3">
+              <div className="relative z-10 flex h-full flex-col px-4 pt-3">
                 {/* Android status bar */}
-                <div className="flex items-center justify-between px-1.5 text-[11px] font-medium text-white/80">
+                <div className="flex shrink-0 items-center justify-between px-1.5 text-[11px] font-medium text-white/80">
                   <span className="tabular-nums">9:41</span>
                   <span
                     className="h-3.5 w-3.5 rounded-full bg-black/80 ring-1 ring-white/10"
@@ -312,7 +319,7 @@ export function HeroPlayground({
                 </div>
 
                 {/* Top row: collapse far left, Song|Lyrics capsule centered, options far right */}
-                <div className="relative mt-2.5 flex h-11 items-center">
+                <div className="relative mt-2.5 flex h-11 shrink-0 items-center">
                   <button
                     type="button"
                     aria-label="Reset to Song tab"
@@ -347,7 +354,8 @@ export function HeroPlayground({
                         onClick={() => setTab("song")}
                         className="pressable relative z-10 min-h-[30px] rounded-full text-[13px] font-medium"
                         style={{
-                          color: tab === "song" ? "var(--player-accent-on)" : "rgba(255,255,255,0.78)",
+                          color:
+                            tab === "song" ? "var(--player-accent-on)" : "rgba(255,255,255,0.78)",
                         }}
                       >
                         Song
@@ -382,160 +390,198 @@ export function HeroPlayground({
                     )}
                   </button>
 
-                  {menuOpen ? (
-                    <div className="absolute right-1 top-11 z-30 w-56 rounded-2xl border border-white/15 bg-[#16161a] p-3.5 text-[12px] shadow-2xl">
-                      <p className="font-semibold text-white">{activeTrack.album}</p>
-                      <p className="mt-1 text-white/70">Source: {activeTrack.backend}</p>
-                      <p className="text-white/70">Stream: {activeTrack.codec}</p>
-                      <p className="text-white/70">Lyrics: {activeTrack.provider}</p>
-                      <p className="mt-1.5 font-mono text-[11px] text-white/55">
-                        ReplayGain: Peak-limited
-                      </p>
-                    </div>
-                  ) : null}
+                  <AnimatePresence>
+                    {menuOpen ? (
+                      <motion.div
+                        initial={{ opacity: 0, transform: "scale(0.96) translateY(-4px)" }}
+                        animate={{ opacity: 1, transform: "scale(1) translateY(0px)" }}
+                        exit={{ opacity: 0, transform: "scale(0.96) translateY(-4px)" }}
+                        transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                        style={{ transformOrigin: "top right" }}
+                        className="absolute right-1 top-11 z-30 w-56 rounded-2xl border border-white/15 bg-[#16161a] p-3.5 text-[12px] shadow-2xl"
+                      >
+                        <p className="font-semibold text-white">{activeTrack.album}</p>
+                        <p className="mt-1 text-white/70">Source: {activeTrack.backend}</p>
+                        <p className="text-white/70">Stream: {activeTrack.codec}</p>
+                        <p className="text-white/70">Lyrics: {activeTrack.provider}</p>
+                        <p className="mt-1.5 font-mono text-[11px] text-white/55">
+                          ReplayGain: Peak-limited
+                        </p>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
                 </div>
 
-                {/* Song tab (1-to-1 with NowPlayingScreen.kt) */}
-                {tab === "song" ? (
-                  <div className="mt-4 flex flex-1 flex-col items-center">
-                    <div className="relative aspect-square w-[86%] max-w-[262px] overflow-hidden rounded-[16px] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.7)]">
-                      <Image
-                        src={activeTrack.coverSrc}
-                        alt={activeTrack.coverAlt}
-                        fill
-                        sizes="262px"
-                        priority
-                        className="object-cover"
-                      />
-                    </div>
-
-                    {/* Centered Title Row with balanced spacer + ChevronRight */}
-                    <div className="mt-4 flex w-full items-center">
-                      <span className="h-9 w-9 shrink-0" aria-hidden="true" />
-                      <h2 className="min-w-0 flex-1 truncate text-center font-[family-name:var(--font-sans)] text-[20px] font-semibold tracking-[-0.02em] text-white">
-                        {activeTrack.title}
-                      </h2>
-                      <button
-                        type="button"
-                        aria-label="Go to album details"
-                        onClick={() => setMenuOpen((o) => !o)}
-                        className="pressable inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/70"
+                {/* Middle region strictly bounded (min-h-0 flex-1 overflow-hidden) so phone height NEVER changes */}
+                <div className="relative min-h-0 flex-1 overflow-hidden">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {tab === "song" ? (
+                      <motion.div
+                        key="panel-song"
+                        initial={{ opacity: 0, transform: "translateX(-18px)" }}
+                        animate={{ opacity: 1, transform: "translateX(0px)" }}
+                        exit={{ opacity: 0, transform: "translateX(-18px)" }}
+                        transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
+                        className="flex h-full flex-col items-center pt-4"
                       >
-                        <ChevronRight className="h-5 w-5" aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    {/* Centered Artist */}
-                    <p className="-mt-0.5 truncate text-center text-[14px] text-white/70">
-                      {activeTrack.artist}
-                    </p>
-
-                    {/* Exact NpChipsRow: Favorite / Save / Share / Download */}
-                    <div className="no-scrollbar mt-4 flex w-full items-center justify-center gap-1.5 overflow-x-auto px-0.5 pb-1">
-                      <button
-                        type="button"
-                        aria-pressed={isFavorite}
-                        onClick={() =>
-                          setFavorites((prev) => ({
-                            ...prev,
-                            [activeTrack.id]: !prev[activeTrack.id],
-                          }))
-                        }
-                        className="pressable inline-flex shrink-0 items-center gap-1 rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium whitespace-nowrap"
-                        style={{ color: isFavorite ? "#ff6b6b" : "#ffffff" }}
-                      >
-                        <Heart
-                          className={cn("h-3 w-3 shrink-0", isFavorite && "fill-current")}
-                          aria-hidden="true"
-                        />
-                        <span>{isFavorite ? "Favorited" : "Favorite"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        aria-pressed={isSaved}
-                        onClick={() =>
-                          setSaved((prev) => ({
-                            ...prev,
-                            [activeTrack.id]: !prev[activeTrack.id],
-                          }))
-                        }
-                        className="pressable inline-flex shrink-0 items-center gap-1 rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium whitespace-nowrap text-white"
-                      >
-                        <Save className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>{isSaved ? "Saved" : "Save"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleShare}
-                        className="pressable inline-flex shrink-0 items-center gap-1 rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium whitespace-nowrap text-white"
-                      >
-                        <Share2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>{shareCopied ? "Copied" : "Share"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        aria-pressed={isDownloaded}
-                        onClick={() =>
-                          setDownloaded((prev) => ({
-                            ...prev,
-                            [activeTrack.id]: !prev[activeTrack.id],
-                          }))
-                        }
-                        className="pressable inline-flex shrink-0 items-center gap-1 rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium whitespace-nowrap text-white"
-                      >
-                        {isDownloaded ? (
-                          <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <Download className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        )}
-                        <span>{isDownloaded ? "Offline" : "Download"}</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  /* Lyrics tab (1-to-1 with lyrics-fullscreen.png) */
-                  <div className="lyrics-edge-fade mt-3 flex flex-1 flex-col overflow-hidden px-1">
-                    <div
-                      className="space-y-5 pt-20 transition-transform duration-300"
-                      style={{
-                        transform: `translateY(-${Math.max(0, activeLyricIdx - 1) * 62}px)`,
-                        transitionTimingFunction: "var(--ease-out)",
-                      }}
-                    >
-                      {activeTrack.lyrics.map((line, i) => {
-                        const dist = Math.abs(i - activeLyricIdx);
-                        const isActive = i === activeLyricIdx;
-                        const opacity = isActive ? 1 : dist === 1 ? 0.56 : dist === 2 ? 0.3 : 0.14;
-                        return (
-                          <button
-                            key={`${activeTrack.id}-${line.time}`}
-                            type="button"
-                            onClick={() => setElapsed(line.time)}
-                            className="block w-full text-center transition-opacity duration-200"
-                            style={{ opacity }}
-                          >
-                            <span
-                              className={cn(
-                                "block leading-snug tracking-[-0.015em]",
-                                isActive
-                                  ? "text-[21px] font-bold text-white"
-                                  : "text-[17px] font-medium text-white/95",
-                              )}
+                        <div className="relative aspect-square w-[86%] max-w-[260px] overflow-hidden rounded-[16px] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.7)]">
+                          <AnimatePresence initial={false}>
+                            <motion.div
+                              key={activeTrack.id}
+                              initial={{ opacity: 0, transform: "scale(0.96)" }}
+                              animate={{ opacity: 1, transform: "scale(1)" }}
+                              exit={{ opacity: 0 }}
+                              transition={{ duration: 0.34, ease: [0.23, 1, 0.32, 1] }}
+                              className="absolute inset-0"
                             >
-                              {line.text}
-                            </span>
+                              <Image
+                                src={activeTrack.coverSrc}
+                                alt={activeTrack.coverAlt}
+                                fill
+                                sizes="260px"
+                                priority
+                                className="object-cover"
+                              />
+                            </motion.div>
+                          </AnimatePresence>
+                        </div>
+
+                        {/* Centered Title Row with balanced spacer + ChevronRight */}
+                        <div className="mt-4 flex w-full items-center">
+                          <span className="h-9 w-9 shrink-0" aria-hidden="true" />
+                          <AnimatePresence mode="wait" initial={false}>
+                            <motion.h2
+                              key={activeTrack.id}
+                              initial={{ opacity: 0, transform: "translateY(4px)" }}
+                              animate={{ opacity: 1, transform: "translateY(0px)" }}
+                              exit={{ opacity: 0, transform: "translateY(-4px)" }}
+                              transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+                              className="min-w-0 flex-1 truncate text-center font-[family-name:var(--font-sans)] text-[20px] font-semibold tracking-[-0.02em] text-white"
+                            >
+                              {activeTrack.title}
+                            </motion.h2>
+                          </AnimatePresence>
+                          <button
+                            type="button"
+                            aria-label="Go to album details"
+                            onClick={() => setMenuOpen((o) => !o)}
+                            className="pressable inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/70"
+                          >
+                            <ChevronRight className="h-5 w-5" aria-hidden="true" />
                           </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                        </div>
+
+                        {/* Centered Artist */}
+                        <p className="-mt-0.5 truncate text-center text-[14px] text-white/70">
+                          {activeTrack.artist}
+                        </p>
+
+                        {/* Exact NpChipsRow: Favorite / Save / Share / Offline */}
+                        <div className="no-scrollbar mt-4 flex w-full items-center justify-center gap-1.5 overflow-x-auto px-0.5 pb-1">
+                          <button
+                            type="button"
+                            aria-pressed={isFavorite}
+                            onClick={() => toggleFavorite(activeTrack.id)}
+                            className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium"
+                            style={{ color: isFavorite ? "#ff6b6b" : "#ffffff" }}
+                          >
+                            <Heart
+                              className={cn("h-3 w-3 shrink-0", isFavorite && "fill-current")}
+                              aria-hidden="true"
+                            />
+                            <span>{isFavorite ? "Favorited" : "Favorite"}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-pressed={isSaved}
+                            onClick={() => toggleSaved(activeTrack.id)}
+                            className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white"
+                          >
+                            <Save className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{isSaved ? "Saved" : "Save"}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={handleShare}
+                            className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white"
+                          >
+                            <Share2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{shareCopied ? "Copied" : "Share"}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-pressed={isDownloaded}
+                            onClick={() => toggleDownloaded(activeTrack.id)}
+                            className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white"
+                          >
+                            {isDownloaded ? (
+                              <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <Download className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{isDownloaded ? "Offline" : "Download"}</span>
+                          </button>
+                        </div>
+                      </motion.div>
+                    ) : (
+                      /* Lyrics tab locked strictly inside fixed height container */
+                      <motion.div
+                        key="panel-lyrics"
+                        initial={{ opacity: 0, transform: "translateX(18px)" }}
+                        animate={{ opacity: 1, transform: "translateX(0px)" }}
+                        exit={{ opacity: 0, transform: "translateX(18px)" }}
+                        transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
+                        className="lyrics-edge-fade h-full overflow-hidden px-2"
+                      >
+                        <div
+                          className="flex flex-col gap-5 pt-[152px] transition-transform duration-300"
+                          style={{
+                            transform: `translateY(-${activeLyricIdx * 62}px)`,
+                            transitionTimingFunction: "var(--ease-out)",
+                          }}
+                        >
+                          {activeTrack.lyrics.map((line, i) => {
+                            const dist = Math.abs(i - activeLyricIdx);
+                            const isActive = i === activeLyricIdx;
+                            const opacity = isActive
+                              ? 1
+                              : dist === 1
+                                ? 0.56
+                                : dist === 2
+                                  ? 0.28
+                                  : 0.14;
+                            return (
+                              <button
+                                key={`${activeTrack.id}-${line.time}`}
+                                type="button"
+                                onClick={() => setElapsed(line.time)}
+                                className="flex min-h-[42px] w-full items-center justify-center text-center transition-opacity duration-200"
+                                style={{ opacity }}
+                              >
+                                <span
+                                  className={cn(
+                                    "block leading-snug tracking-[-0.015em]",
+                                    isActive
+                                      ? "text-[20px] font-bold text-white"
+                                      : "text-[16px] font-medium text-white/95",
+                                  )}
+                                >
+                                  {line.text}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
 
                 {/* Shared SeekBar & Transport controls */}
-                <div className="mt-auto px-1 pt-3">
+                <div className="mt-auto shrink-0 px-1 pt-2">
                   <input
                     type="range"
                     aria-label="Playback position"
@@ -560,9 +606,11 @@ export function HeroPlayground({
                       type="button"
                       aria-label="Shuffle"
                       aria-pressed={shuffleOn}
-                      onClick={() => setShuffleOn((s) => !s)}
+                      onClick={toggleShuffle}
                       className="pressable inline-flex h-10 w-10 items-center justify-center rounded-full"
-                      style={{ color: shuffleOn ? "var(--player-accent)" : "rgba(255,255,255,0.72)" }}
+                      style={{
+                        color: shuffleOn ? "var(--player-accent)" : "rgba(255,255,255,0.72)",
+                      }}
                     >
                       <Shuffle className="h-[18px] w-[18px]" />
                     </button>
@@ -602,9 +650,11 @@ export function HeroPlayground({
                       type="button"
                       aria-label="Repeat"
                       aria-pressed={repeatOn}
-                      onClick={() => setRepeatOn((r) => !r)}
+                      onClick={toggleRepeat}
                       className="pressable inline-flex h-10 w-10 items-center justify-center rounded-full"
-                      style={{ color: repeatOn ? "var(--player-accent)" : "rgba(255,255,255,0.72)" }}
+                      style={{
+                        color: repeatOn ? "var(--player-accent)" : "rgba(255,255,255,0.72)",
+                      }}
                     >
                       <Repeat className="h-[18px] w-[18px]" />
                     </button>
@@ -612,12 +662,9 @@ export function HeroPlayground({
                 </div>
 
                 {/* Exact collapsed QueueSheet peek strip (36dp x 4dp handle + Playing from...) */}
-                <div className="mt-4 flex flex-col items-center pb-3 pt-2">
-                  <span
-                    className="h-1 w-9 rounded-full bg-white/40"
-                    aria-hidden="true"
-                  />
-                  <p className="mt-2.5 truncate text-center text-[11px] font-medium text-white/65">
+                <div className="mt-3 flex shrink-0 flex-col items-center pb-3 pt-2">
+                  <span className="h-1 w-9 rounded-full bg-white/40" aria-hidden="true" />
+                  <p className="mt-2 truncate text-center text-[11px] font-medium text-white/65">
                     {activeTrack.context}
                   </p>
                 </div>
@@ -625,32 +672,7 @@ export function HeroPlayground({
             </div>
           </div>
 
-          {/* Spacious Backdrop Mode Control */}
-          <div
-            role="group"
-            aria-label="Player backdrop mode"
-            className="mt-5 inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#111114] p-1"
-          >
-            <span className="px-3 text-[12px] font-medium text-[#8d929c]">Backdrop</span>
-            {BG_STYLES.map((style) => {
-              const active = bgStyle === style.id;
-              return (
-                <button
-                  key={style.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setBgStyle(style.id)}
-                  className={cn(
-                    "pressable min-h-[36px] rounded-full px-3.5 text-[13px] font-medium",
-                    active ? "bg-[#f4f4f6] text-[#09090b]" : "text-[#9b9fa8]",
-                  )}
-                >
-                  {style.label}
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-2 text-center text-[12px] text-[#787d87]">
+          <p className="mt-4 text-center text-[12px] text-[#787d87]">
             Simulated playback preview — no audio plays
           </p>
         </div>

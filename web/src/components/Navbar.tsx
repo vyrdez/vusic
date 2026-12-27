@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -14,19 +15,27 @@ interface NavbarProps {
 }
 
 const NAV_LINKS = [
-  { href: "/#features", label: "Features", isRoute: false },
-  { href: "/docs", label: "Docs", isRoute: true },
-  { href: "/changelog", label: "Changelog", isRoute: true },
-  { href: "/privacy", label: "Privacy", isRoute: true },
+  { href: "/#features", id: "features", label: "Features", isRoute: false },
+  { href: "/docs", id: "docs", label: "Docs", isRoute: true },
+  { href: "/changelog", id: "changelog", label: "Changelog", isRoute: true },
+  { href: "/privacy", id: "privacy", label: "Privacy", isRoute: true },
 ];
 
 export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [hash, setHash] = useState("");
 
   useEffect(() => {
     setOpen(false);
+    setHash(typeof window !== "undefined" ? window.location.hash : "");
   }, [pathname]);
+
+  useEffect(() => {
+    const syncHash = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -35,6 +44,17 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  const activeNavId =
+    pathname === "/docs"
+      ? "docs"
+      : pathname === "/changelog"
+        ? "changelog"
+        : pathname === "/privacy"
+          ? "privacy"
+          : pathname === "/" && hash === "#features"
+            ? "features"
+            : null;
 
   const primaryHref = downloadUrl ?? RELEASES_URL;
 
@@ -51,6 +71,7 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
         <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
+            onClick={() => setHash("")}
             className="pressable inline-flex min-h-[44px] items-center gap-2.5 rounded-full pr-2 text-[#f4f4f6]"
             aria-label="Vusic home"
           >
@@ -76,18 +97,29 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
 
         <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex">
           {NAV_LINKS.map((item) => {
-            const active = item.isRoute && pathname === item.href;
+            const active = activeNavId === item.id;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  if (item.id === "features") setHash("#features");
+                }}
+                aria-current={item.isRoute && active ? "page" : undefined}
                 className={cn(
-                  "nav-link pressable inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[14px] font-medium",
-                  active ? "text-[#f4f4f6]" : "text-[#9b9fa8]",
+                  "pressable relative inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-full px-4 text-[14px] font-medium",
+                  active ? "text-[#09090b]" : "nav-link text-[#9b9fa8]",
                 )}
               >
-                {item.label}
+                {active ? (
+                  <motion.span
+                    layoutId="nav-active-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 34, mass: 0.8 }}
+                    className="absolute inset-0 z-0 rounded-full bg-[#f4f4f6]"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <span className="relative z-10">{item.label}</span>
               </Link>
             );
           })}
@@ -95,7 +127,7 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
             href={REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="nav-link pressable inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[14px] font-medium text-[#9b9fa8]"
+            className="nav-link pressable inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-full px-4 text-[14px] font-medium text-[#9b9fa8]"
           >
             GitHub
           </a>
@@ -104,7 +136,7 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
         <div className="flex shrink-0 items-center gap-2">
           <a
             href={primaryHref}
-            className="pressable pressable-cta hidden min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full bg-[#f4f4f6] px-4 text-[14px] font-semibold text-[#09090b] sm:inline-flex"
+            className="pressable pressable-cta inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full bg-[#f4f4f6] px-4 text-[14px] font-semibold text-[#09090b] max-sm:hidden"
           >
             <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Download APK</span>
@@ -135,16 +167,16 @@ export function Navbar({ latestVersion, downloadUrl }: NavbarProps) {
       >
         <nav aria-label="Mobile" className="flex flex-col gap-1">
           {NAV_LINKS.map((item) => {
-            const active = item.isRoute && pathname === item.href;
+            const active = activeNavId === item.id;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                aria-current={active ? "page" : undefined}
+                aria-current={item.isRoute && active ? "page" : undefined}
                 onClick={() => setOpen(false)}
                 className={cn(
                   "pressable flex min-h-[44px] items-center rounded-xl px-3.5 text-[15px] font-medium",
-                  active ? "bg-white/[0.08] text-[#f4f4f6]" : "text-[#c4c8ce]",
+                  active ? "bg-[#f4f4f6] text-[#09090b]" : "text-[#c4c8ce]",
                 )}
               >
                 {item.label}

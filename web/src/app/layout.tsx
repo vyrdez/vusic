@@ -3,6 +3,7 @@ import { Bricolage_Grotesque, DM_Sans, JetBrains_Mono } from "next/font/google";
 import { DynamicThemeProvider } from "@/components/DynamicThemeProvider";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
+import { PageTransition } from "@/components/PageTransition";
 import { SITE_URL } from "@/data/vusic";
 import { getLatestRelease } from "@/lib/github";
 import "./globals.css";
@@ -99,7 +100,7 @@ export default async function RootLayout({
           </a>
           <Navbar latestVersion={latest.tagName} downloadUrl={latest.arm64Apk?.url} />
           <main id="main-content" className="min-h-[calc(100dvh-160px)]">
-            {children}
+            <PageTransition>{children}</PageTransition>
           </main>
           <Footer latestVersion={latest.tagName} />
         </DynamicThemeProvider>
