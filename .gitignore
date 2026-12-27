@@ -67,7 +67,7 @@ run_emulator_gui.bat
 .commandcode/
 .opencode/
 graphify-out/
-docs/
+/docs/
 tools/
 
 # Website (web/)
@@ -75,3 +75,4 @@ tools/
 /web/.next/
 /web/out/
 /web/.vercel/
+/web/tsconfig.tsbuildinfo
