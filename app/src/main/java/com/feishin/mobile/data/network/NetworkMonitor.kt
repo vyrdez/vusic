@@ -72,12 +72,12 @@ class NetworkMonitor @Inject constructor(
 
     private fun computeClass(): NetworkClass {
         val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) } ?: return NetworkClass.OTHER
-        return when {
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkClass.WIFI
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkClass.MOBILE
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NetworkClass.OTHER
-            else -> NetworkClass.OTHER
-        }
+        return classifyNetwork(
+            isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+            isCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+            isEthernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+            isNotMetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+        )
     }
 
     /**
@@ -96,4 +96,23 @@ class NetworkMonitor @Inject constructor(
 
     /** True when the current connection is unmetered (Wi-Fi / Ethernet). */
     fun isUnmetered(): Boolean = _unmetered.value
+}
+
+/**
+ * Classifies an active network into [NetworkClass].
+ *
+ * A metered Wi-Fi connection (such as a mobile hotspot Android marks metered)
+ * is classified as [NetworkClass.MOBILE] so quality policies honor mobile
+ * bitrate/format settings consistently with [com.feishin.mobile.core.common.MobileDataPolicy].
+ */
+internal fun classifyNetwork(
+    isWifi: Boolean,
+    isCellular: Boolean,
+    isEthernet: Boolean,
+    isNotMetered: Boolean,
+): NetworkClass = when {
+    isWifi -> if (isNotMetered) NetworkClass.WIFI else NetworkClass.MOBILE
+    isCellular -> NetworkClass.MOBILE
+    isEthernet -> NetworkClass.OTHER
+    else -> NetworkClass.OTHER
 }

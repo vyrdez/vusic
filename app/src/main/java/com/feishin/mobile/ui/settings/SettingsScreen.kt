@@ -1084,6 +1084,12 @@ private fun SoundScreen(vm: SettingsViewModel) {
             }
         }
     }
+    Text(
+        "Google Drive always streams and downloads the original file.",
+        style = MaterialTheme.typography.bodySmall,
+        color = com.feishin.mobile.ui.theme.VusicColors.SecondaryText,
+        modifier = Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp),
+    )
     SettingsSection("REPLAYGAIN")
     SettingsCard {
         ChoiceRow(
@@ -1219,14 +1225,20 @@ private fun BitrateChoiceRow(label: String, br: Int, fmt: String, onSet: (Int, S
             VusicDropdownSelector(
                 value = br,
                 options = QualityPolicy.BITRATES,
-                onSelect = { onSet(it, fmt) },
+                onSelect = { selectedBr ->
+                    val next = QualityPolicy.onBitrateSelected(selectedBr, fmt)
+                    onSet(next.bitrateKbps, next.format)
+                },
                 labelProvider = { if (it == 0) "Original" else "$it kbps" },
             )
             Spacer(Modifier.size(com.feishin.mobile.core.common.RowLayout.CONTROL_GAP_DP.dp))
             VusicDropdownSelector(
                 value = fmt,
                 options = QualityPolicy.FORMATS,
-                onSelect = { onSet(br, it) },
+                onSelect = { selectedFmt ->
+                    val next = QualityPolicy.onFormatSelected(br, selectedFmt)
+                    onSet(next.bitrateKbps, next.format)
+                },
             )
         }
     }

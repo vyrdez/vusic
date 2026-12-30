@@ -191,6 +191,11 @@ class PrefetchManager @Inject constructor(
     private suspend fun alreadyCached(track: Track, bitrate: Int, format: String): Boolean {
         val row = cachedTracks.get(track.id) ?: return false
         if (row.sizeBytes <= 0) return false
+        val url = urlResolver.streamUrl(track, bitrate, format) ?: return false
+        val expectedKey = StableCacheKey.keyFor(url, GlobalId.profileIdOrNull(track.id))
+        if (!isCachedQualityMatch(row.cacheKey, expectedKey, isGoogleDriveStreamUrl(url))) {
+            return false
+        }
         return runCatching { cache.isCached(row.cacheKey, 0, row.sizeBytes) }.getOrDefault(false)
     }
 
@@ -263,3 +268,18 @@ class PrefetchManager @Inject constructor(
         const val DEFAULT_BUFFER = 128 * 1024
     }
 }
+
+/**
+ * Returns true when a cached entry at [cachedKey] satisfies a request for
+ * [expectedKey]. Google Drive only serves the original raw file (no server-side
+ * transcoder), so any cached Drive copy matches regardless of requested bitrate
+ * or format.
+ */
+internal fun isCachedQualityMatch(
+    cachedKey: String,
+    expectedKey: String,
+    isGoogleDrive: Boolean,
+): Boolean = isGoogleDrive || cachedKey == expectedKey
+
+internal fun isGoogleDriveStreamUrl(url: String): Boolean =
+    url.startsWith("https://www.googleapis.com/drive/v3/files/", ignoreCase = true)

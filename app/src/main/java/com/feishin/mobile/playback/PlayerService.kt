@@ -40,8 +40,10 @@ import com.feishin.mobile.core.common.AutoBrowse
 import com.feishin.mobile.core.common.VLog
 import com.feishin.mobile.core.common.GlobalId
 import com.feishin.mobile.core.common.PlaybackSource
+import com.feishin.mobile.core.common.QualityPolicy
 import com.feishin.mobile.core.common.Result
 import com.feishin.mobile.core.common.StableCacheKey
+import com.feishin.mobile.core.common.StreamQuality
 import com.feishin.mobile.core.network.CoverCacheKey
 import com.feishin.mobile.core.network.ProfileIdTag
 import com.feishin.mobile.data.auth.ProfileStore
@@ -701,7 +703,7 @@ class PlayerService : MediaLibraryService() {
 
     /**
      * Playable MediaItem for [track]: finished downloads play from the local
-     * file (offline-safe), otherwise the Wi-Fi-quality stream URL. Null when
+     * file (offline-safe), otherwise the network-appropriate stream URL. Null when
      * offline with nothing downloaded (the item is then dropped, never a dead
      * entry that errors in the car).
      */
@@ -718,8 +720,18 @@ class PlayerService : MediaLibraryService() {
         } else {
             if (isOffline()) return null
             val s = runCatching { settings.settingsNow() }.getOrNull()
-            // The car is unmetered: stream at the Wi-Fi quality setting.
-            repo.streamUrl(track, s?.wifiBitrate ?: 0, s?.wifiFormat ?: "raw")
+            val quality = if (s != null) {
+                QualityPolicy.forNetwork(
+                    network = network.networkClass.value,
+                    wifiBitrate = s.wifiBitrate,
+                    wifiFormat = s.wifiFormat,
+                    mobileBitrate = s.mobileBitrate,
+                    mobileFormat = s.mobileFormat,
+                )
+            } else {
+                StreamQuality(0, "raw")
+            }
+            repo.streamUrl(track, quality.bitrateKbps, quality.format)
         }
         return TrackMediaItems.toMediaItem(
             track = track,

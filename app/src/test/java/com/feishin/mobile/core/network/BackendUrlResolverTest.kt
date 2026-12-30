@@ -198,6 +198,38 @@ class BackendUrlResolverTest {
     }
 
     @Test
+    fun qualityTierParamsMatchSubsonicAndJellyfinContracts() = runTest {
+        val sub = subsonicProfile("p1", "https://nav.example.com", "alice", "pass1")
+        val jf = jellyfinProfile("jf1", "https://jf.example.com:8096")
+        val resolver = BackendUrlResolver(newProfileStore(backgroundScope, listOf(sub, jf)))
+
+        val subRaw = resolver.streamUrl(sampleTrack("p1:s1"), maxBitrate = 0, format = "raw")!!.toHttpUrl()
+        assertNull(subRaw.queryParameter("maxBitRate"))
+        assertNull(subRaw.queryParameter("format"))
+
+        val sub128 = resolver.streamUrl(sampleTrack("p1:s1"), maxBitrate = 128, format = "mp3")!!.toHttpUrl()
+        assertEquals("128", sub128.queryParameter("maxBitRate"))
+        assertEquals("mp3", sub128.queryParameter("format"))
+
+        val sub320 = resolver.streamUrl(sampleTrack("p1:s1"), maxBitrate = 320, format = "aac")!!.toHttpUrl()
+        assertEquals("320", sub320.queryParameter("maxBitRate"))
+        assertEquals("aac", sub320.queryParameter("format"))
+
+        val jfRaw = resolver.streamUrl(sampleTrack("jf1:j1"), maxBitrate = 0, format = "raw")!!.toHttpUrl()
+        assertEquals("/Audio/j1/stream", jfRaw.encodedPath)
+        assertEquals("true", jfRaw.queryParameter("static"))
+        assertNull(jfRaw.queryParameter("MaxStreamingBitrate"))
+        assertNull(jfRaw.queryParameter("AudioCodec"))
+
+        val jf128 = resolver.streamUrl(sampleTrack("jf1:j1"), maxBitrate = 128, format = "mp3")!!.toHttpUrl()
+        assertEquals("/Audio/j1/universal", jf128.encodedPath)
+        assertEquals("128000", jf128.queryParameter("MaxStreamingBitrate"))
+        assertEquals("mp3", jf128.queryParameter("AudioCodec"))
+        assertEquals("mp3", jf128.queryParameter("Container"))
+        assertEquals("http", jf128.queryParameter("TranscodingProtocol"))
+    }
+
+    @Test
     fun missingOrWrongProfileReturnsNullSafely() = runTest {
         val p1 = subsonicProfile("p1", "https://nav.example.com", "alice", "pass1")
         val resolver = BackendUrlResolver(newProfileStore(backgroundScope, listOf(p1)))

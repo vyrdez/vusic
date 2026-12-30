@@ -4,8 +4,6 @@ package com.feishin.mobile.playback
 
 import android.content.ComponentName
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -882,11 +880,14 @@ class PlayerManager @Inject constructor(
 
     private suspend fun streamParams(): Pair<Int, String> {
         val s = settings.flow.first()
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-        val unmetered = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
-        return if (unmetered) s.wifiBitrate to s.wifiFormat else s.mobileBitrate to s.mobileFormat
+        val quality = QualityPolicy.forNetwork(
+            network = network.networkClass.value,
+            wifiBitrate = s.wifiBitrate,
+            wifiFormat = s.wifiFormat,
+            mobileBitrate = s.mobileBitrate,
+            mobileFormat = s.mobileFormat,
+        )
+        return quality.bitrateKbps to quality.format
     }
 
     /** Fresh, signed stream URL (stream auth params are single-use). */
