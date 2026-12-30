@@ -143,10 +143,19 @@ fun MainScaffold(
     onLogout: () -> Unit,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     onMessageClearanceChanged: (miniVisible: Boolean, miniDragY: Float, navBarHeightPx: Int) -> Unit = { _, _, _ -> },
+    openAboutRequest: Int = 0,
+    onNowPlayingOpenChanged: (Boolean) -> Unit = {},
+    onAboutVisibleChanged: (Boolean) -> Unit = {},
 ) {
     val nav = rememberNavController()
     val nowPlayingSheet = rememberSheetState(positionThreshold = 0.15f)
     val showNowPlaying = nowPlayingSheet.open
+    var settingsAboutOpen by remember { mutableStateOf(false) }
+    val currentOnNowPlayingOpenChanged by androidx.compose.runtime.rememberUpdatedState(onNowPlayingOpenChanged)
+    val currentOnAboutVisibleChanged by androidx.compose.runtime.rememberUpdatedState(onAboutVisibleChanged)
+    LaunchedEffect(showNowPlaying) {
+        currentOnNowPlayingOpenChanged(showNowPlaying)
+    }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -179,6 +188,15 @@ fun MainScaffold(
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val isDetail = route in DETAIL_ROUTES
+    LaunchedEffect(route, settingsAboutOpen) {
+        currentOnAboutVisibleChanged(route == Routes.SETTINGS && settingsAboutOpen)
+    }
+    LaunchedEffect(openAboutRequest) {
+        if (openAboutRequest > 0) {
+            nowPlayingSheet.close()
+            nav.goToTab(Routes.SETTINGS)
+        }
+    }
     LaunchedEffect(route) {
         // The bar's trailing action and inline search belong to whichever
         // detail screen is on top. Clearing on every route change (not only on
@@ -480,6 +498,8 @@ fun MainScaffold(
                                 onLogout = onLogout,
                                 onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
                                 onOpenLibraryDownloads = { nav.goToLibraryTab(LibraryTab.DOWNLOADS) },
+                                openAboutRequest = openAboutRequest,
+                                onAboutVisibleChanged = { settingsAboutOpen = it },
                             )
                         }
                         composable(Routes.ALBUM) {

@@ -26,11 +26,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.feishin.mobile.data.update.AvailableUpdate
+import com.feishin.mobile.data.update.UpdateUiState
 import com.feishin.mobile.ui.MainScaffold
 import com.feishin.mobile.ui.MainViewModel
 import com.feishin.mobile.ui.components.MessageHost
+import com.feishin.mobile.ui.components.UpdateDetailsSheet
+import com.feishin.mobile.ui.components.UpdateMiniBanner
+import com.feishin.mobile.ui.components.actionableUpdate
 import com.feishin.mobile.ui.login.LoginScreen
 import com.feishin.mobile.ui.theme.Motion
+import java.io.File
 
 /**
  * Auth-level gate switching between [LoginScreen] and [MainScaffold].
@@ -41,7 +47,17 @@ import com.feishin.mobile.ui.theme.Motion
  * when animations are disabled) underneath a single hoisted [MessageHost].
  */
 @Composable
-fun AppNav(main: MainViewModel = hiltViewModel()) {
+fun AppNav(
+    main: MainViewModel = hiltViewModel(),
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    dismissedUpdateVersion: String = "",
+    openAboutRequest: Int = 0,
+    onDownloadUpdate: (AvailableUpdate) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onInstallUpdate: (File) -> Unit = {},
+    onOpenInstallPermission: () -> Unit = {},
+    onDismissUpdateBanner: (String) -> Unit = {},
+) {
     val auth = main.auth
     val ready by auth.ready.collectAsStateWithLifecycle()
     val settings by main.settings.flow.collectAsStateWithLifecycle(initialValue = main.settings.latestSettings)
@@ -63,14 +79,29 @@ fun AppNav(main: MainViewModel = hiltViewModel()) {
     var miniVisible by remember { mutableStateOf(false) }
     var miniDragY by remember { mutableFloatStateOf(0f) }
     var navBarHeightPx by remember { mutableIntStateOf(defaultNavBarPx) }
+    var nowPlayingOpen by remember { mutableStateOf(false) }
+    var onAboutRoute by remember { mutableStateOf(false) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(hasAccess, defaultNavBarPx) {
         if (!hasAccess) {
             miniVisible = false
             miniDragY = 0f
             navBarHeightPx = defaultNavBarPx
+            nowPlayingOpen = false
+            onAboutRoute = false
+            showUpdateSheet = false
         }
     }
+
+    LaunchedEffect(updateState) {
+        if (showUpdateSheet && updateState.actionableUpdate() == null) {
+            showUpdateSheet = false
+        }
+    }
+
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val snackbarVisible = snackbar.currentSnackbarData != null
 
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
@@ -106,18 +137,52 @@ fun AppNav(main: MainViewModel = hiltViewModel()) {
                         miniDragY = dragY
                         navBarHeightPx = if (barHeightPx > 0) barHeightPx else defaultNavBarPx
                     },
+                    openAboutRequest = openAboutRequest,
+                    onNowPlayingOpenChanged = { nowPlayingOpen = it },
+                    onAboutVisibleChanged = { onAboutRoute = it },
                 )
             } else {
                 LoginScreen(messenger = main.messenger)
             }
         }
 
+        UpdateMiniBanner(
+            state = updateState,
+            dismissedUpdateVersion = dismissedUpdateVersion,
+            hidden = !hasAccess || onAboutRoute || nowPlayingOpen,
+            miniPlayerVisible = miniVisible,
+            miniPlayerDragY = miniDragY,
+            navBarHeightPx = navBarHeightPx,
+            imeBottomPx = imeBottomPx,
+            snackbarVisible = snackbarVisible,
+            onOpenDetails = { showUpdateSheet = true },
+            onDownload = onDownloadUpdate,
+            onCancelDownload = onCancelUpdateDownload,
+            onInstall = onInstallUpdate,
+            onDismiss = onDismissUpdateBanner,
+        )
+
         MessageHost(
             snackbar = snackbar,
             miniPlayerVisible = miniVisible,
             miniPlayerDragY = miniDragY,
             navBarHeightPx = navBarHeightPx,
-            imeBottomPx = WindowInsets.ime.getBottom(density),
+            imeBottomPx = imeBottomPx,
         )
+
+        if (showUpdateSheet) {
+            UpdateDetailsSheet(
+                state = updateState,
+                onDismissRequest = { showUpdateSheet = false },
+                onDownload = onDownloadUpdate,
+                onCancelDownload = onCancelUpdateDownload,
+                onInstall = onInstallUpdate,
+                onOpenInstallPermission = onOpenInstallPermission,
+                onNotNow = { version ->
+                    showUpdateSheet = false
+                    onDismissUpdateBanner(version)
+                },
+            )
+        }
     }
 }
