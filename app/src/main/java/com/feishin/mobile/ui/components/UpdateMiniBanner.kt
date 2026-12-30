@@ -1,6 +1,8 @@
 package com.feishin.mobile.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -179,14 +181,14 @@ fun UpdateMiniBanner(
     }
 
     val enterTransition = if (Motion.durationScale == 0f) {
-        fadeIn(snap())
+        EnterTransition.None
     } else {
         slideInVertically(tween(Motion.scaled(250), easing = Motion.EaseOutQuint)) { it / 2 } +
             fadeIn(tween(Motion.scaled(200))) +
             scaleIn(tween(Motion.scaled(250), easing = Motion.EaseOutQuint), initialScale = 0.97f)
     }
     val exitTransition = if (Motion.durationScale == 0f) {
-        fadeOut(snap())
+        ExitTransition.None
     } else {
         slideOutVertically(tween(Motion.scaled(180), easing = Motion.EaseOutQuint)) { it / 2 } +
             fadeOut(tween(Motion.scaled(150))) +

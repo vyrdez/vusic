@@ -117,10 +117,18 @@ class AboutUpdatesCardTest {
 
     @Test
     fun checking_showsCheckingCopyAndDisabledSpinningIcon() {
-        setCard(state = UpdateUiState.Checking)
+        composeRule.mainClock.autoAdvance = false
+        try {
+            setCard(state = UpdateUiState.Checking)
+            composeRule.mainClock.advanceTimeByFrame()
 
-        composeRule.onNodeWithText("Checking for updates…").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Checking for updates").assertIsDisplayed()
+            composeRule.onNodeWithText("Checking for updates…").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Checking for updates")
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
     }
 
     @Test

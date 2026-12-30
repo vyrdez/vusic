@@ -334,6 +334,7 @@ class UpdateMiniBannerTest {
         composeRule.onNodeWithTag("update_mini_banner").assertIsDisplayed()
 
         composeRule.runOnIdle { visible = false }
+        composeRule.mainClock.advanceTimeBy(16L)
         composeRule.mainClock.advanceTimeByFrame()
         assertEquals(0, composeRule.onAllNodesWithTag("update_mini_banner").fetchSemanticsNodes().size)
     }
