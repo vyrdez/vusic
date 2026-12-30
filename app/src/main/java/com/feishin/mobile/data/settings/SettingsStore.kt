@@ -131,6 +131,7 @@ class SettingsStore internal constructor(
         val lyricsProviderOrderMigrated92 = booleanPreferencesKey("lyrics_provider_order_migrated_92")
         val lyricsProviderOrderMigrated123 = booleanPreferencesKey("lyrics_provider_order_migrated_123")
         val lyricsProviderEnabled = stringPreferencesKey("lyrics_provider_enabled")
+        val lyricsLadderChangedAtMs = longPreferencesKey("lyrics_ladder_changed_at_ms")
         val lyricsPreferWordByWord = booleanPreferencesKey("lyrics_prefer_word_by_word")
         val lyricsRespectAgentPositioning = booleanPreferencesKey("lyrics_respect_agent_positioning")
         val lyricsShowIntervalIndicator = booleanPreferencesKey("lyrics_show_interval_indicator")
@@ -222,6 +223,7 @@ class SettingsStore internal constructor(
         val lyricsShowUnsynced: Boolean = true,
         val lyricsProviderOrder: List<String> = DEFAULT_LYRICS_PROVIDER_ORDER,
         val lyricsProviderEnabled: Set<String> = DEFAULT_LYRICS_PROVIDER_ENABLED,
+        val lyricsLadderChangedAtMs: Long = 0L,
         val lyricsPreferWordByWord: Boolean = false,
         val lyricsRespectAgentPositioning: Boolean = false,
         val lyricsShowIntervalIndicator: Boolean = true,
@@ -314,6 +316,7 @@ class SettingsStore internal constructor(
             lyricsShowUnsynced = p[K.lyricsShowUnsynced] ?: true,
             lyricsProviderOrder = resolveLyricsOrder(p),
             lyricsProviderEnabled = resolveLyricsEnabled(p),
+            lyricsLadderChangedAtMs = p[K.lyricsLadderChangedAtMs] ?: 0L,
             lyricsPreferWordByWord = false,
             lyricsRespectAgentPositioning = p[K.lyricsRespectAgentPositioning] ?: false,
             lyricsShowIntervalIndicator = p[K.lyricsShowIntervalIndicator] ?: true,
@@ -505,6 +508,7 @@ class SettingsStore internal constructor(
             .joinToString(",")
         it[K.lyricsProviderOrderMigrated92] = true
         it[K.lyricsProviderOrderMigrated123] = true
+        it[K.lyricsLadderChangedAtMs] = System.currentTimeMillis()
     }
     suspend fun setLyricsProviderEnabled(enabled: Set<String>) = edit {
         if (it[K.lyricsProviderOrderMigrated123] != true) {
@@ -516,6 +520,7 @@ class SettingsStore internal constructor(
             .joinToString(",")
         it[K.lyricsProviderOrderMigrated92] = true
         it[K.lyricsProviderOrderMigrated123] = true
+        it[K.lyricsLadderChangedAtMs] = System.currentTimeMillis()
     }
     suspend fun setLyricsPreferWordByWord(v: Boolean) = Unit
     suspend fun setLyricsRespectAgentPositioning(v: Boolean) = edit { it[K.lyricsRespectAgentPositioning] = v }
@@ -534,6 +539,7 @@ class SettingsStore internal constructor(
         it[K.lyricsProviderEnabled] = DEFAULT_LYRICS_PROVIDER_ENABLED.joinToString(",")
         it[K.lyricsProviderOrderMigrated92] = true
         it[K.lyricsProviderOrderMigrated123] = true
+        it[K.lyricsLadderChangedAtMs] = System.currentTimeMillis()
     }
     // Device files setters (P9-B)
     suspend fun setShowDeviceFiles(v: Boolean) = edit { it[K.showDeviceFiles] = v }

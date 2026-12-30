@@ -416,7 +416,14 @@ class SettingsViewModel private constructor(
     fun setLyricsSyncOffsetMs(v: Int) = viewModelScope.launch { store.setLyricsSyncOffsetMs(v) }
     fun setLyricsShowUnsynced(v: Boolean) = viewModelScope.launch { store.setLyricsShowUnsynced(v) }
     fun setLyricsProviderOrder(order: List<String>) = viewModelScope.launch { store.setLyricsProviderOrder(order) }
-    fun setLyricsProviderEnabled(enabled: Set<String>) = viewModelScope.launch { store.setLyricsProviderEnabled(enabled) }
+    fun setLyricsProviderEnabled(enabled: Set<String>) = viewModelScope.launch {
+        val previousEnabled = store.flow.first().lyricsProviderEnabled
+        store.setLyricsProviderEnabled(enabled)
+        val disabledIds = previousEnabled - enabled
+        for (providerId in disabledIds) {
+            lyricsRepo?.purgeProviderCache(providerId)
+        }
+    }
     fun setLyricsPreferWordByWord(v: Boolean) = viewModelScope.launch { store.setLyricsPreferWordByWord(v) }
     fun setLyricsRomanizeAutomatically(v: Boolean) = viewModelScope.launch { store.setLyricsRomanizeAutomatically(v) }
     fun resetLyricsProviders() = viewModelScope.launch { store.resetLyricsProviders() }

@@ -164,10 +164,38 @@ class LyricsRepository private constructor(
     /** In-memory tracking of transient network failures within this app session. */
     private val sessionFailedKeys = ConcurrentHashMap.newKeySet<String>()
 
+    /** Always encode default fields (e.g. LyricsSource.LRCLIB) so SQL deleteBySource matches every row. */
+    private val cacheEncodeJson = Json(json) { encodeDefaults = true }
+
     fun cacheKeyForTrack(track: Track): String = LyricsCacheKey.of(track)
 
     private fun trackProfileId(track: Track): String =
         GlobalId.profileIdOrNull(track.id) ?: "p1"
+
+    private fun LyricsSource.toProviderId(): String? = when (this) {
+        LyricsSource.BETTER_LYRICS -> "BETTER_LYRICS"
+        LyricsSource.LRCLIB -> "LRCLIB"
+        LyricsSource.BINILYRICS -> "BINILYRICS"
+        LyricsSource.UNISON -> "UNISON"
+        LyricsSource.LYPRIO -> "LYPRIO"
+        LyricsSource.LRC_RED -> "LRC_RED"
+        LyricsSource.MUSIXMATCH -> "MUSIXMATCH"
+        LyricsSource.KUGOU -> "KUGOU"
+        LyricsSource.SERVER_METADATA,
+        LyricsSource.FILE_TAGS -> "LOCAL_DATA"
+        LyricsSource.CACHE -> null
+    }
+
+    private fun resolveCachedLyrics(cachedLyrics: Lyrics): Lyrics {
+        val needsRomanize = cachedLyrics.lines.any {
+            it.romanizedText == null && com.feishin.mobile.data.lyrics.Romanizer.hasRomanizableScript(it.text)
+        }
+        return if (needsRomanize) {
+            com.feishin.mobile.data.lyrics.Romanizer.romanizeLyrics(cachedLyrics)
+        } else {
+            cachedLyrics
+        }
+    }
 
     suspend fun getLyrics(track: Track, bypassCache: Boolean = false): Result<Lyrics> = withContext(Dispatchers.IO) {
         val key = cacheKeyForTrack(track)
@@ -175,6 +203,15 @@ class LyricsRepository private constructor(
 
         lock.withLock {
             val settings = settingsStore.flow.first()
+            val enabledOrder = settings.lyricsProviderOrder.filter { it in settings.lyricsProviderEnabled }
+            val isOnlineAllowed = settings.lyricsFetchOnline &&
+                !settings.offlineMode &&
+                isNetworkAvailable()
+
+            var fallbackCachedLyrics: Lyrics? = null
+            var providersToQuery: List<String> = enabledOrder
+            var ladderInvalidated = false
+            var skipNegativeCacheWrite = false
 
             // 1. Check local cache unless explicitly bypassing
             if (!bypassCache) {
@@ -185,45 +222,69 @@ class LyricsRepository private constructor(
                     }.getOrNull()
 
                     if (cachedLyrics != null) {
+                        val entryInvalidated = cachedEntry.updatedAt < settings.lyricsLadderChangedAtMs
                         if (cachedLyrics.isNone) {
+                            ladderInvalidated = entryInvalidated
                             val age = System.currentTimeMillis() - cachedEntry.updatedAt
-                            if (age < negativeTtlMs) {
+                            if (!entryInvalidated && age < negativeTtlMs) {
                                 return@withContext Result.Ok(cachedLyrics)
                             }
-                            // Expired negative entry, fall through to re-query
+                            // Expired or ladder-invalidated negative entry: fall through to re-query
                         } else {
-                            // Preserve original provider source stored in cache
-                            val needsRomanize = cachedLyrics.lines.any { it.romanizedText == null && com.feishin.mobile.data.lyrics.Romanizer.hasRomanizableScript(it.text) }
-                            val resolved = if (needsRomanize) com.feishin.mobile.data.lyrics.Romanizer.romanizeLyrics(cachedLyrics) else cachedLyrics
-                            return@withContext Result.Ok(resolved)
+                            val cachedProviderId = cachedLyrics.source.toProviderId()
+                            when {
+                                // Custom user-edited lyrics (CACHE) stay untouched regardless of provider toggles
+                                cachedProviderId == null -> {
+                                    return@withContext Result.Ok(resolveCachedLyrics(cachedLyrics))
+                                }
+                                // Case 1: cached provider has been disabled — never return it
+                                cachedProviderId !in settings.lyricsProviderEnabled -> {
+                                    ladderInvalidated = true
+                                    skipNegativeCacheWrite = !isOnlineAllowed
+                                    providersToQuery = enabledOrder
+                                }
+                                // Case 2: ladder changed and a higher-priority enabled provider exists
+                                entryInvalidated -> {
+                                    val cachedRank = enabledOrder.indexOf(cachedProviderId)
+                                    val higherProviders = if (cachedRank > 0) enabledOrder.subList(0, cachedRank) else emptyList()
+                                    val canCheckHigher = higherProviders.isNotEmpty() &&
+                                        !sessionFailedKeys.contains(key) &&
+                                        (isOnlineAllowed || "LOCAL_DATA" in higherProviders)
+                                    if (canCheckHigher) {
+                                        ladderInvalidated = true
+                                        fallbackCachedLyrics = cachedLyrics
+                                        providersToQuery = higherProviders
+                                    } else {
+                                        return@withContext Result.Ok(resolveCachedLyrics(cachedLyrics))
+                                    }
+                                }
+                                else -> {
+                                    return@withContext Result.Ok(resolveCachedLyrics(cachedLyrics))
+                                }
+                            }
                         }
                     }
                 }
             }
 
             // Check if transient failure occurred this session and we aren't bypassing
-            if (!bypassCache && sessionFailedKeys.contains(key)) {
+            if (!bypassCache && !ladderInvalidated && sessionFailedKeys.contains(key)) {
                 return@withContext Result.Ok(Lyrics(emptyList(), 0, LyricsKind.NONE, source = LyricsSource.CACHE))
             }
 
-            val isOnlineAllowed = settings.lyricsFetchOnline &&
-                !settings.offlineMode &&
-                isNetworkAvailable()
-
             val durationMs = track.durationSec.toLong() * 1000L
 
-            // Run sequential chain inside global mutex with total 15s budget
+            // Run sequential chain inside global mutex with total 25s budget
             var finalLyrics: Lyrics? = null
             var transientError: Result.Err? = null
             var budgetExpired = false
 
             globalLookupMutex.withLock {
                 val finished = withTimeoutOrNull(totalLookupBudgetMs) {
-                    val enabledOrder = settings.lyricsProviderOrder.filter { it in settings.lyricsProviderEnabled }
                     var bestSynced: Lyrics? = null
                     var plainCandidate: Lyrics? = null
 
-                    for (providerId in enabledOrder) {
+                    for (providerId in providersToQuery) {
                         // Providers use blocking OkHttp, which ignores cancellation
                         // until the call returns; at least stop between providers.
                         currentCoroutineContext().ensureActive()
@@ -304,25 +365,47 @@ class LyricsRepository private constructor(
             }
 
             // Persist & Return
-            if (finalLyrics != null && !finalLyrics!!.isNone) {
+            val cacheStampMs = maxOf(System.currentTimeMillis(), settings.lyricsLadderChangedAtMs)
+            val fallback = fallbackCachedLyrics
+            val shouldUpgrade = finalLyrics != null && !finalLyrics!!.isNone && (
+                fallback == null ||
+                    finalLyrics!!.isSynced ||
+                    (!fallback.isSynced && finalLyrics!!.isPlain)
+                )
+            if (shouldUpgrade) {
                 sessionFailedKeys.remove(key)
                 val processed = com.feishin.mobile.data.lyrics.Romanizer.romanizeLyrics(finalLyrics!!)
                 runCatching {
-                    val encoded = json.encodeToString(Lyrics.serializer(), processed)
-                    cache.put(LyricsCacheEntity(key, encoded, System.currentTimeMillis(), profileId = trackProfileId(track)))
+                    val encoded = cacheEncodeJson.encodeToString(Lyrics.serializer(), processed)
+                    cache.put(LyricsCacheEntity(key, encoded, cacheStampMs, profileId = trackProfileId(track)))
                 }
                 return@withContext Result.Ok(processed)
+            } else if (fallback != null) {
+                if (transientError != null || budgetExpired) {
+                    // Keep valid enabled fallback without bumping updatedAt, guard against same-session retries
+                    sessionFailedKeys.add(key)
+                    return@withContext Result.Ok(resolveCachedLyrics(fallback))
+                }
+                // Confirmed no higher-priority provider matched: re-stamp so future fetches hit cache cleanly
+                val resolved = resolveCachedLyrics(fallback)
+                runCatching {
+                    val encoded = cacheEncodeJson.encodeToString(Lyrics.serializer(), resolved)
+                    cache.put(LyricsCacheEntity(key, encoded, cacheStampMs, profileId = trackProfileId(track)))
+                }
+                return@withContext Result.Ok(resolved)
             } else if (transientError != null || budgetExpired) {
                 // Do NOT cache transient errors or an exhausted time budget
                 // negatively in Room; remember in session guard only.
                 sessionFailedKeys.add(key)
                 return@withContext transientError ?: Result.Err("Lyrics lookup timed out")
             } else {
-                // Definitive nothing found: cache negative result with 7-day TTL
+                // Definitive nothing found: cache negative result with 7-day TTL (unless offline after disabling cached provider)
                 val emptyLyrics = Lyrics(emptyList(), 0, LyricsKind.NONE, source = LyricsSource.CACHE)
-                runCatching {
-                    val encoded = json.encodeToString(Lyrics.serializer(), emptyLyrics)
-                    cache.put(LyricsCacheEntity(key, encoded, System.currentTimeMillis(), profileId = trackProfileId(track)))
+                if (!skipNegativeCacheWrite) {
+                    runCatching {
+                        val encoded = cacheEncodeJson.encodeToString(Lyrics.serializer(), emptyLyrics)
+                        cache.put(LyricsCacheEntity(key, encoded, cacheStampMs, profileId = trackProfileId(track)))
+                    }
                 }
                 return@withContext Result.Ok(emptyLyrics)
             }
@@ -341,7 +424,7 @@ class LyricsRepository private constructor(
         val key = cacheKeyForTrack(track)
         sessionFailedKeys.remove(key)
         val processed = com.feishin.mobile.data.lyrics.Romanizer.romanizeLyrics(lyrics)
-        val encoded = json.encodeToString(Lyrics.serializer(), processed)
+        val encoded = cacheEncodeJson.encodeToString(Lyrics.serializer(), processed)
         cache.put(LyricsCacheEntity(key, encoded, System.currentTimeMillis(), profileId = trackProfileId(track)))
     }
 
@@ -349,6 +432,27 @@ class LyricsRepository private constructor(
         val key = cacheKeyForTrack(track)
         cache.remove(key)
         sessionFailedKeys.remove(key)
+    }
+
+    suspend fun purgeProviderCache(providerId: String): Int = withContext(Dispatchers.IO) {
+        val sources = when (providerId.trim()) {
+            "LOCAL_DATA" -> listOf("SERVER_METADATA", "FILE_TAGS")
+            "BETTER_LYRICS",
+            "LRCLIB",
+            "BINILYRICS",
+            "UNISON",
+            "LYPRIO",
+            "LRC_RED",
+            "MUSIXMATCH",
+            "KUGOU",
+            -> listOf(providerId.trim())
+            else -> emptyList()
+        }
+        var deleted = 0
+        for (source in sources) {
+            deleted += runCatching { cache.deleteBySource(source) }.getOrDefault(0)
+        }
+        deleted
     }
 
     suspend fun clearCache() = withContext(Dispatchers.IO) {
