@@ -15,6 +15,7 @@ import com.feishin.mobile.domain.model.ServerProfile
 import java.io.BufferedReader
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.io.InputStreamReader
 import java.lang.reflect.Proxy
 import java.net.InetAddress
@@ -211,20 +212,76 @@ class ProfileAuthInterceptorTest {
             assertEquals("fixedsalt", presigned["s"])
             assertEquals(1, requests[0].query.split('&').count { it.startsWith("u=") })
 
-            // Disabled profile must NOT inject credentials.
+            // Disabled profile must abort with IOException before hitting the server.
             profileStore.setEnabled("p1", false)
-            client.newCall(
-                Request.Builder()
-                    .url("${server.baseUrl}/rest/ping.view")
-                    .header(ProfileAuthInterceptor.HEADER_PROFILE_ID, "p1")
-                    .build(),
-            ).execute().use { assertEquals(200, it.code) }
-
-            val disabledQuery = parseQuery(requests[1].query)
-            assertNull(disabledQuery["u"])
-            assertNull(disabledQuery["t"])
-            assertNull(disabledQuery["s"])
+            try {
+                client.newCall(
+                    Request.Builder()
+                        .url("${server.baseUrl}/rest/ping.view")
+                        .header(ProfileAuthInterceptor.HEADER_PROFILE_ID, "p1")
+                        .build(),
+                ).execute()
+                fail("Expected IOException for disabled profile")
+            } catch (e: IOException) {
+                assertTrue(
+                    "Expected disabled error message, got: ${e.message}",
+                    e.message?.contains("disabled", ignoreCase = true) == true,
+                )
+            }
+            assertEquals("Disabled profile request must never hit wire", 1, requests.size)
         }
+    }
+
+    @Test
+    fun disabledSubsonicProfileThrowsIoExceptionAndNeverCallsChainProceed() = runTest {
+        val settings = newSettingsStore()
+        val profileStore = newProfileStore(settings)
+        val probeRegistry = TransientProbeRegistry()
+        val p1 = ServerProfile(
+            id = "p1",
+            name = "Library",
+            type = BackendType.NAVIDROME,
+            url = "https://library.example.com",
+            userId = "alice",
+            credentials = ProfileCredentials.Subsonic("alice", "pw"),
+            enabled = false,
+        )
+        profileStore.upsert(p1)
+
+        val interceptor = ProfileAuthInterceptor(profileStore, probeRegistry)
+        var proceedCalled = false
+        val request = Request.Builder()
+            .url("https://library.example.com/rest/getAlbum.view?id=al-1")
+            .header(ProfileAuthInterceptor.HEADER_PROFILE_ID, "p1")
+            .build()
+        val chain = Proxy.newProxyInstance(
+            Interceptor.Chain::class.java.classLoader,
+            arrayOf(Interceptor.Chain::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "request" -> request
+                "proceed" -> {
+                    proceedCalled = true
+                    Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("<subsonic-response/>".toResponseBody())
+                        .build()
+                }
+                else -> error("Unexpected chain call: ${method.name}")
+            }
+        } as Interceptor.Chain
+
+        try {
+            interceptor.intercept(chain)
+            fail("Expected IOException for disabled profile")
+        } catch (e: IOException) {
+            assertTrue(e.message?.contains("disabled", ignoreCase = true) == true)
+            assertTrue(e.message?.contains("Library") == true)
+        }
+        assertFalse("chain.proceed must never be called for a disabled profile", proceedCalled)
     }
 
     @Test

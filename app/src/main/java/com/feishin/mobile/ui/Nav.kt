@@ -115,8 +115,8 @@ object Routes {
     const val LIBRARY = "library?tab={tab}"
     const val SEARCH = "search"
     const val SETTINGS = "settings"
-    const val ALBUM = "album/{id}"
-    const val ARTIST = "artist/{id}"
+    const val ALBUM = "album/{id}?name={name}&artist={artist}"
+    const val ARTIST = "artist/{id}?name={name}"
     const val PLAYLIST = "playlist/{id}"
     const val DOWNLOADS = "downloads"
     const val GENRE = "genre/{name}"
@@ -128,8 +128,18 @@ object Routes {
     private fun encodeRouteArg(value: String): String =
         java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
-    fun album(id: String) = "album/${encodeRouteArg(id)}"
-    fun artist(id: String) = "artist/${encodeRouteArg(id)}"
+    fun album(id: String, name: String = "", artist: String = ""): String {
+        val base = "album/${encodeRouteArg(id)}"
+        val query = buildList {
+            if (name.isNotBlank()) add("name=${encodeRouteArg(name)}")
+            if (artist.isNotBlank()) add("artist=${encodeRouteArg(artist)}")
+        }
+        return if (query.isEmpty()) base else "$base?${query.joinToString("&")}"
+    }
+    fun artist(id: String, name: String = ""): String {
+        val base = "artist/${encodeRouteArg(id)}"
+        return if (name.isNotBlank()) "$base?name=${encodeRouteArg(name)}" else base
+    }
     fun playlist(id: String) = "playlist/${encodeRouteArg(id)}"
     fun genre(name: String) = "genre/${android.net.Uri.encode(name)}"
 }
@@ -502,16 +512,30 @@ fun MainScaffold(
                                 onAboutVisibleChanged = { settingsAboutOpen = it },
                             )
                         }
-                        composable(Routes.ALBUM) {
+                        composable(
+                            route = Routes.ALBUM,
+                            arguments = listOf(
+                                navArgument("id") { type = NavType.StringType },
+                                navArgument("name") { type = NavType.StringType; defaultValue = ""; nullable = true },
+                                navArgument("artist") { type = NavType.StringType; defaultValue = ""; nullable = true },
+                            ),
+                        ) {
                             DetailScreen(onBack = { nav.popBackStack() }) {
                                 AlbumDetailScreen(
                                     player = main.player, repo = main.repo, messenger = main.messenger,
                                     onArtist = { nav.navigate(Routes.artist(it)) },
+                                    onArtistWithHint = { id, name -> nav.navigate(Routes.artist(id, name)) },
                                     onActions = { actionsTarget = it },
                                 )
                             }
                         }
-                        composable(Routes.ARTIST) {
+                        composable(
+                            route = Routes.ARTIST,
+                            arguments = listOf(
+                                navArgument("id") { type = NavType.StringType },
+                                navArgument("name") { type = NavType.StringType; defaultValue = ""; nullable = true },
+                            ),
+                        ) {
                             ArtistDetailScreen(
                                 player = main.player, repo = main.repo, messenger = main.messenger,
                                 onAlbum = { nav.navigate(Routes.album(it)) },
@@ -624,6 +648,14 @@ fun MainScaffold(
                             nowPlayingSheet.close()
                             nav.navigate(Routes.album(it))
                         },
+                        onArtistWithHint = { id, name ->
+                            nowPlayingSheet.close()
+                            nav.navigate(Routes.artist(id, name))
+                        },
+                        onAlbumWithHint = { id, name, artist ->
+                            nowPlayingSheet.close()
+                            nav.navigate(Routes.album(id, name, artist))
+                        },
                         onActions = { actionsTarget = it },
                         bgStyle = schemeSettings?.playerBgStyle ?: BackgroundStyle.GRADIENT,
                         queueBgStyle = schemeSettings?.queueBgStyle ?: BackgroundStyle.DEFAULT,
@@ -659,6 +691,16 @@ fun MainScaffold(
                     actionsTarget = null
                     nowPlayingSheet.close()
                     nav.navigate(Routes.artist(it))
+                },
+                onAlbumWithHint = { id, name, artist ->
+                    actionsTarget = null
+                    nowPlayingSheet.close()
+                    nav.navigate(Routes.album(id, name, artist))
+                },
+                onArtistWithHint = { id, name ->
+                    actionsTarget = null
+                    nowPlayingSheet.close()
+                    nav.navigate(Routes.artist(id, name))
                 },
             )
 

@@ -121,6 +121,8 @@ class FederatedMusicRepositoryTest {
         var playlistsList: List<Playlist> = emptyList(),
         var topSongsList: List<Track> = emptyList(),
         var starredCollection: StarredCollection = StarredCollection(),
+        var albumDetails: Map<String, AlbumDetail> = emptyMap(),
+        var artistDetails: Map<String, ArtistDetail> = emptyMap(),
     ) : MusicBackend {
         override val capabilities: BackendCapabilities = BackendCapabilities.forType(profile.type)
         val calls = mutableListOf<String>()
@@ -142,12 +144,12 @@ class FederatedMusicRepositoryTest {
         override suspend fun genres(): Result<List<Genre>> = runOp("genres") { genresList }
         override suspend fun playlists(): Result<List<Playlist>> = runOp("playlists") { playlistsList }
         override suspend fun search(query: String, artistCount: Int, albumCount: Int, songCount: Int): Result<SearchResults> =
-            runOp("search:$query") { SearchResults(albums = albums, tracks = topSongsList) }
+            runOp("search:$query") { SearchResults(artists = artistsList, albums = albums, tracks = topSongsList) }
         override suspend fun album(id: String): Result<AlbumDetail> = runOp("album:$id") {
-            AlbumDetail(id, "Album $id", "Artist", null, null, 1, 200, 2020, "Rock", false, emptyList())
+            albumDetails[id] ?: AlbumDetail(id, "Album $id", "Artist", null, null, 1, 200, 2020, "Rock", false, emptyList())
         }
         override suspend fun artist(id: String): Result<ArtistDetail> = runOp("artist:$id") {
-            ArtistDetail(id, "Artist $id", null, 1, false, albums)
+            artistDetails[id] ?: ArtistDetail(id, "Artist $id", null, 1, false, albums)
         }
         override suspend fun artistInfo(id: String): Result<ArtistInfo> = runOp("artistInfo:$id") { ArtistInfo() }
         override suspend fun randomSongs(size: Int, genre: String?): Result<List<Track>> =
@@ -446,5 +448,91 @@ class FederatedMusicRepositoryTest {
         assertEquals(listOf(t1), (scoped as Result.Ok).value)
         assertTrue(b1.calls.contains("randomSongs"))
         assertFalse(b2.calls.contains("randomSongs"))
+    }
+
+    @Test
+    fun `disabled backend album and artist fall back to enabled backend by hint`() = runTest {
+        val p1 = profile("p1", name = "Library", type = BackendType.NAVIDROME, priority = 0, enabled = false)
+        val p2 = profile("p2", name = "Drive", type = BackendType.GOOGLE_DRIVE, priority = 1, enabled = true)
+        val driveAlbum = sampleAlbum("p2", "al-drive", name = "Midnight Echo", artist = "Skyline")
+        val driveAlbumDetail = AlbumDetail(
+            id = "p2:al-drive",
+            name = "Midnight Echo",
+            artist = "Skyline",
+            artistId = "p2:ar-drive",
+            coverArt = null,
+            songCount = 1,
+            durationSec = 200,
+            year = 2024,
+            genre = "Pop",
+            starred = false,
+            tracks = listOf(sampleTrack("p2", "t1", "Echo", artist = "Skyline", album = "Midnight Echo")),
+        )
+        val driveArtist = Artist(id = "p2:ar-drive", name = "Skyline", coverArt = null, albumCount = 1, starred = false)
+        val driveArtistDetail = ArtistDetail(
+            id = "p2:ar-drive",
+            name = "Skyline",
+            coverArt = null,
+            albumCount = 1,
+            starred = false,
+            albums = listOf(driveAlbum),
+        )
+        val b1 = FakeBackend(profile = p1)
+        val b2 = FakeBackend(
+            profile = p2,
+            albums = listOf(driveAlbum),
+            artistsList = listOf(driveArtist),
+            albumDetails = mapOf("p2:al-drive" to driveAlbumDetail),
+            artistDetails = mapOf("p2:ar-drive" to driveArtistDetail),
+        )
+        val repo = FederatedMusicRepository(
+            profilesFlow = MutableStateFlow(listOf(p1, p2)),
+            backendFactory = { prof, _ -> if (prof.id == "p1") b1 else b2 },
+            settingsProvider = { SettingsStore.Settings() },
+            refresh = LibraryRefresh(),
+            scope = backgroundScope,
+        )
+
+        val albumRes = repo.album("p1:al_1", nameHint = "Midnight Echo", artistHint = "Skyline")
+        assertTrue(albumRes is Result.Ok)
+        assertEquals("p2:al-drive", (albumRes as Result.Ok).value.id)
+        assertTrue("Disabled backend p1 must never be called", b1.calls.isEmpty())
+
+        val artistRes = repo.artist("p1:ar_1", nameHint = "Skyline")
+        assertTrue(artistRes is Result.Ok)
+        assertEquals("p2:ar-drive", (artistRes as Result.Ok).value.id)
+        assertTrue("Disabled backend p1 must never be called", b1.calls.isEmpty())
+    }
+
+    @Test
+    fun `disabled backend returns clean error when no fallback matches and artistInfo is safe`() = runTest {
+        val p1 = profile("p1", name = "Library", type = BackendType.NAVIDROME, priority = 0, enabled = false)
+        val p2 = profile("p2", name = "Drive", type = BackendType.GOOGLE_DRIVE, priority = 1, enabled = true)
+        val b1 = FakeBackend(profile = p1)
+        val b2 = FakeBackend(profile = p2)
+        val repo = FederatedMusicRepository(
+            profilesFlow = MutableStateFlow(listOf(p1, p2)),
+            backendFactory = { prof, _ -> if (prof.id == "p1") b1 else b2 },
+            settingsProvider = { SettingsStore.Settings() },
+            refresh = LibraryRefresh(),
+            scope = backgroundScope,
+        )
+
+        val albumErr = repo.album("p1:al_missing", nameHint = "Nonexistent", artistHint = "Nobody")
+        assertTrue(albumErr is Result.Err)
+        val albumMsg = (albumErr as Result.Err).message
+        assertTrue("Expected disabled message, got: $albumMsg", albumMsg.contains("Server \"Library\" is disabled"))
+        assertFalse(albumMsg.contains("<subsonic-response"))
+
+        val artistErr = repo.artist("p1:ar_missing", nameHint = "Nobody")
+        assertTrue(artistErr is Result.Err)
+        val artistMsg = (artistErr as Result.Err).message
+        assertTrue("Expected disabled message, got: $artistMsg", artistMsg.contains("Server \"Library\" is disabled"))
+        assertFalse(artistMsg.contains("<subsonic-response"))
+
+        val infoErr = repo.artistInfo("p1:ar_missing")
+        assertTrue(infoErr is Result.Err)
+        assertEquals("Artist info not available", (infoErr as Result.Err).message)
+        assertTrue("Disabled backend p1 must never be called", b1.calls.isEmpty())
     }
 }

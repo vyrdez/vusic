@@ -260,6 +260,8 @@ fun NowPlayingScreen(
     onArtist: (String) -> Unit,
     onAlbum: (String) -> Unit,
     onActions: (ActionTarget) -> Unit,
+    onArtistWithHint: ((String, String) -> Unit)? = null,
+    onAlbumWithHint: ((String, String, String) -> Unit)? = null,
     bgStyle: BackgroundStyle = BackgroundStyle.GRADIENT,
     queueBgStyle: BackgroundStyle = BackgroundStyle.DEFAULT,
     nowPlayingSheet: SheetState? = null,
@@ -783,7 +785,11 @@ fun NowPlayingScreen(
                             )
                             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                                 if (current.albumId?.isNotBlank() == true) {
-                                    IconButton(onClick = { current.albumId?.let(onAlbum) }, modifier = Modifier.size(48.dp)) {
+                                    IconButton(onClick = {
+                                        current.albumId?.let { id ->
+                                            if (onAlbumWithHint != null) onAlbumWithHint(id, current.album, current.artist) else onAlbum(id)
+                                        }
+                                    }, modifier = Modifier.size(48.dp)) {
                                         Icon(Icons.Default.ChevronRight, "Go to album", tint = dim)
                                     }
                                 }
@@ -798,7 +804,9 @@ fun NowPlayingScreen(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                                 .clickable(enabled = current.artistId?.isNotBlank() == true) {
-                                    current.artistId?.let { onArtist(it) }
+                                    current.artistId?.let { id ->
+                                        if (onArtistWithHint != null) onArtistWithHint(id, current.artist) else onArtist(id)
+                                    }
                                 },
                         )
                         Spacer(Modifier.height(gapArtistChips))

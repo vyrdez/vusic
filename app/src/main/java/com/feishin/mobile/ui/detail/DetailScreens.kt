@@ -119,6 +119,7 @@ fun AlbumDetailScreen(
     messenger: UiMessenger,
     onArtist: (String) -> Unit,
     onActions: (ActionTarget) -> Unit,
+    onArtistWithHint: ((String, String) -> Unit)? = null,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val nowPlaying by player.current.collectAsStateWithLifecycle()
@@ -171,7 +172,9 @@ fun AlbumDetailScreen(
                                     ),
                                 )
                             },
-                            onArtistClick = onArtist,
+                            onArtistClick = { id ->
+                                if (onArtistWithHint != null) onArtistWithHint(id, a.artist) else onArtist(id)
+                            },
                         )
                     }
                     items(a.tracks, key = { it.id }, contentType = { "item" }) { song ->
@@ -179,7 +182,9 @@ fun AlbumDetailScreen(
                             track = song, artUrl = repo.coverArtUrl(song.coverArt, 128),
                             onClick = { player.playAll(a.tracks, a.tracks.indexOf(song), source = a.name) },
                             onActions = { onActions(ActionTarget.Track(song)) },
-                            onArtist = { id -> onArtist(id) },
+                            onArtist = { id ->
+                                if (onArtistWithHint != null) onArtistWithHint(id, song.artist) else onArtist(id)
+                            },
                             isCurrent = song.id == nowPlaying?.id, isPlaying = isPlaying,
                         )
                     }

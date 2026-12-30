@@ -33,6 +33,8 @@ class AlbumDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     val id: String = savedStateHandle.get<String>("id") ?: ""
+    val nameHint: String = savedStateHandle.get<String>("name").orEmpty()
+    val artistHint: String = savedStateHandle.get<String>("artist").orEmpty()
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
     private val _ui = MutableStateFlow<UiState<AlbumDetail>>(UiState.Loading)
@@ -54,9 +56,14 @@ class AlbumDetailViewModel @Inject constructor(
             val previous = (_ui.value as? UiState.Data)?.value
             _refreshing.value = true
             if (previous == null) _ui.value = UiState.Loading
-            _ui.value = when (val r = repo.album(id)) {
-                is Result.Ok -> UiState.Data(r.value)
-                is Result.Err -> if (previous != null) UiState.Data(previous) else UiState.Error(r.message)
+            val result = if (repo is com.feishin.mobile.data.repo.FederatedMusicRepository) {
+                repo.album(id, nameHint = nameHint, artistHint = artistHint)
+            } else {
+                repo.album(id)
+            }
+            _ui.value = when (result) {
+                is Result.Ok -> UiState.Data(result.value)
+                is Result.Err -> if (previous != null) UiState.Data(previous) else UiState.Error(result.message)
             }
             _refreshing.value = false
         }
@@ -83,6 +90,7 @@ class ArtistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     val id: String = savedStateHandle.get<String>("id") ?: ""
+    val nameHint: String = savedStateHandle.get<String>("name").orEmpty()
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
     private val _ui = MutableStateFlow<UiState<ArtistDetail>>(UiState.Loading)
@@ -102,9 +110,14 @@ class ArtistDetailViewModel @Inject constructor(
             val previous = (_ui.value as? UiState.Data)?.value
             _refreshing.value = true
             if (previous == null) _ui.value = UiState.Loading
-            _ui.value = when (val r = repo.artist(id)) {
-                is Result.Ok -> UiState.Data(r.value)
-                is Result.Err -> if (previous != null) UiState.Data(previous) else UiState.Error(r.message)
+            val result = if (repo is com.feishin.mobile.data.repo.FederatedMusicRepository) {
+                repo.artist(id, nameHint = nameHint)
+            } else {
+                repo.artist(id)
+            }
+            _ui.value = when (result) {
+                is Result.Ok -> UiState.Data(result.value)
+                is Result.Err -> if (previous != null) UiState.Data(previous) else UiState.Error(result.message)
             }
             _refreshing.value = false
         }

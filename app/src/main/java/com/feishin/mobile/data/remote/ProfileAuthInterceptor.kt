@@ -9,6 +9,7 @@ import com.feishin.mobile.data.auth.TransientProbeRegistry
 import com.feishin.mobile.domain.model.BackendType
 import com.feishin.mobile.domain.model.ProfileCredentials
 import com.feishin.mobile.domain.model.ServerProfile
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.HttpUrl
@@ -56,8 +57,11 @@ class ProfileAuthInterceptor @Inject constructor(
         val sanitizedBuilder = original.newBuilder().removeHeader(HEADER_PROFILE_ID)
 
         val (profile, isProbe) = resolveProfile(profileId, original.url)
-        if (profile == null || (!isProbe && !profile.enabled)) {
+        if (profile == null) {
             return chain.proceed(sanitizedBuilder.build())
+        }
+        if (!isProbe && !profile.enabled) {
+            throw IOException("Server \"${profile.name}\" is disabled")
         }
 
         val updated = applyCredentials(original, sanitizedBuilder, profile)

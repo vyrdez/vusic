@@ -17,8 +17,10 @@ import com.feishin.mobile.data.cache.LibraryRefresh
 import com.feishin.mobile.data.cache.MetadataCache
 import com.feishin.mobile.data.cache.MetadataCacheKeys
 import com.feishin.mobile.data.cache.toTrack
+import com.feishin.mobile.data.db.DownloadDao
 import com.feishin.mobile.data.db.DriveTrackDao
 import com.feishin.mobile.data.db.LocalFavoriteDao
+import com.feishin.mobile.data.db.LocalPlaylistDao
 import com.feishin.mobile.data.download.OfflineSyncStore
 import com.feishin.mobile.data.favorites.FAVORITE_SONGS_PLAYLIST_ID
 import com.feishin.mobile.data.favorites.PlaylistEvent
@@ -88,6 +90,10 @@ class FederatedMusicRepository internal constructor(
     private val localPlaylists: LocalPlaylistRepository? = null,
     private val playlistEvents: dagger.Lazy<PlaylistEvents>? = null,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val cache: MetadataCache? = null,
+    private val downloadDao: DownloadDao? = null,
+    private val localPlaylistDao: LocalPlaylistDao? = null,
+    private val json: Json? = null,
 ) : MusicDataRepository, BackendRegistry {
 
     @Inject
@@ -101,8 +107,10 @@ class FederatedMusicRepository internal constructor(
         offlineSync: dagger.Lazy<OfflineSyncStore>,
         playlistEvents: dagger.Lazy<PlaylistEvents>,
         cachedTracks: dagger.Lazy<CachedTrackStore>,
+        downloadDao: DownloadDao,
         driveTrackDao: DriveTrackDao,
         localFavoriteDao: LocalFavoriteDao,
+        localPlaylistDao: LocalPlaylistDao,
         driveIndexer: DriveLibraryIndexer,
         localPlaylists: LocalPlaylistRepository,
         json: Json,
@@ -129,6 +137,10 @@ class FederatedMusicRepository internal constructor(
         localPlaylists = localPlaylists,
         playlistEvents = playlistEvents,
         clock = System::currentTimeMillis,
+        cache = cache,
+        downloadDao = downloadDao,
+        localPlaylistDao = localPlaylistDao,
+        json = json,
     )
 
     private val registryLock = Any()
@@ -238,12 +250,23 @@ class FederatedMusicRepository internal constructor(
     private fun resolveBackend(id: String): MusicBackend? {
         val parsed = GlobalId.parse(id)
         if (parsed != null) {
-            return get(parsed.first)
+            return get(parsed.first)?.takeIf { it.profile.enabled }
         }
         if (GlobalId.isDeviceLocal(id) || GlobalId.isReserved(id)) return null
         val active = enabled()
         get("p1")?.takeIf { it.profile.enabled }?.let { return it }
         return if (active.size == 1) active.single() else null
+    }
+
+    private fun resolveAnyBackend(id: String): MusicBackend? {
+        val parsed = GlobalId.parse(id)
+        if (parsed != null) {
+            return get(parsed.first)
+        }
+        if (GlobalId.isDeviceLocal(id) || GlobalId.isReserved(id)) return null
+        val active = enabled()
+        get("p1")?.takeIf { it.profile.enabled }?.let { return it }
+        return if (active.size == 1) active.single() else all().firstOrNull()
     }
 
     private suspend fun readSettings(): SettingsStore.Settings =
@@ -715,22 +738,268 @@ class FederatedMusicRepository internal constructor(
         return get(profileId)?.scanStatus() ?: Result.Err("Server not found")
     }
 
-    override suspend fun album(id: String): Result<AlbumDetail> {
+    override suspend fun album(id: String): Result<AlbumDetail> =
+        album(id, nameHint = "", artistHint = "")
+
+    suspend fun album(id: String, nameHint: String = "", artistHint: String = ""): Result<AlbumDetail> {
         ensureLoaded()
-        val backend = resolveBackend(id) ?: return Result.Err("Server unavailable")
-        return backend.album(id)
+        val backend = resolveBackend(id)
+        val primary = backend?.album(id)
+        if (primary is Result.Ok) return primary
+        val fallback = resolveAlbumFallback(id, nameHint, artistHint)
+        if (fallback != null) return Result.Ok(fallback)
+        if (primary is Result.Err) return primary
+        return Result.Err(disabledOrUnavailableMessage(id, "album"))
     }
 
-    override suspend fun artist(id: String): Result<ArtistDetail> {
+    override suspend fun artist(id: String): Result<ArtistDetail> =
+        artist(id, nameHint = "")
+
+    suspend fun artist(id: String, nameHint: String = ""): Result<ArtistDetail> {
         ensureLoaded()
-        val backend = resolveBackend(id) ?: return Result.Err("Server unavailable")
-        return backend.artist(id)
+        val backend = resolveBackend(id)
+        val primary = backend?.artist(id)
+        if (primary is Result.Ok) return primary
+        val fallback = resolveArtistFallback(id, nameHint)
+        if (fallback != null) return Result.Ok(fallback)
+        if (primary is Result.Err) return primary
+        return Result.Err(disabledOrUnavailableMessage(id, "artist"))
     }
 
     override suspend fun artistInfo(id: String): Result<ArtistInfo> {
         ensureLoaded()
-        val backend = resolveBackend(id) ?: return Result.Err("Artist info not available")
-        return backend.artistInfo(id)
+        val backend = resolveBackend(id)
+        if (backend != null) {
+            val primary = backend.artistInfo(id)
+            if (primary is Result.Ok) return primary
+        }
+        val targetArtist = discoverArtistHint(id, nameHint = "", cachedArtist = readCachedArtist(id))
+        val normTarget = FederatedDeduplicator.normalizeText(targetArtist)
+        if (normTarget.isNotBlank()) {
+            val ownerId = GlobalId.profileIdOrNull(id)
+            val candidates = enabled().filter { it.profile.id != ownerId }
+            val timeoutMs = readSettings().federatedTimeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+            for (candidate in candidates) {
+                val searchRes = try {
+                    withTimeoutOrNull(timeoutMs) {
+                        candidate.search(query = targetArtist, artistCount = 10, albumCount = 0, songCount = 0)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                val match = (searchRes as? Result.Ok)?.value?.artists?.firstOrNull {
+                    FederatedDeduplicator.normalizeText(it.name) == normTarget
+                }
+                if (match != null) {
+                    val infoRes = try {
+                        withTimeoutOrNull(timeoutMs) { candidate.artistInfo(match.id) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (infoRes is Result.Ok) return infoRes
+                }
+            }
+        }
+        return Result.Err("Artist info not available")
+    }
+
+    private fun disabledOrUnavailableMessage(id: String, kind: String): String {
+        val owner = resolveAnyBackend(id)?.profile
+        return if (owner != null && !owner.enabled) {
+            "Server \"${owner.name}\" is disabled and no matching $kind was found on active servers."
+        } else {
+            "Server unavailable"
+        }
+    }
+
+    private suspend fun readCachedAlbum(id: String): AlbumDetail? {
+        val metaCache = cache ?: return null
+        val profileId = GlobalId.profileIdOrNull(id)
+        if (profileId != null) {
+            metaCache.read(
+                MetadataCacheKeys.scoped(profileId, MetadataCacheKeys.album(id)),
+                AlbumDetail.serializer(),
+            )?.let { return it }
+        }
+        return metaCache.read(MetadataCacheKeys.album(id), AlbumDetail.serializer())
+    }
+
+    private suspend fun readCachedArtist(id: String): ArtistDetail? {
+        val metaCache = cache ?: return null
+        val profileId = GlobalId.profileIdOrNull(id)
+        if (profileId != null) {
+            metaCache.read(
+                MetadataCacheKeys.scoped(profileId, MetadataCacheKeys.artist(id)),
+                ArtistDetail.serializer(),
+            )?.let { return it }
+        }
+        return metaCache.read(MetadataCacheKeys.artist(id), ArtistDetail.serializer())
+    }
+
+    private suspend fun discoverAlbumHint(
+        id: String,
+        nameHint: String,
+        artistHint: String,
+        cachedAlbum: AlbumDetail?,
+    ): Pair<String, String> {
+        var targetName = nameHint.trim()
+        var targetArtist = artistHint.trim()
+        if (targetName.isNotBlank() && targetArtist.isNotBlank()) return targetName to targetArtist
+
+        if (cachedAlbum != null) {
+            if (targetName.isBlank()) targetName = cachedAlbum.name.trim()
+            if (targetArtist.isBlank()) targetArtist = cachedAlbum.artist.trim()
+        }
+        if (targetName.isNotBlank() && targetArtist.isNotBlank()) return targetName to targetArtist
+
+        runCatching {
+            downloadDao?.completed()?.firstOrNull { it.albumId == id }
+        }.getOrNull()?.let { row ->
+            if (targetName.isBlank()) targetName = row.album.trim()
+            if (targetArtist.isBlank()) targetArtist = row.artist.trim()
+        }
+        if (targetName.isNotBlank() && targetArtist.isNotBlank()) return targetName to targetArtist
+
+        runCatching {
+            cachedTracks?.get()?.all()?.firstOrNull { it.albumId == id }
+        }.getOrNull()?.let { row ->
+            if (targetName.isBlank()) targetName = row.album.trim()
+            if (targetArtist.isBlank()) targetArtist = row.artist.trim()
+        }
+        if (targetName.isNotBlank() && targetArtist.isNotBlank()) return targetName to targetArtist
+
+        val decoder = json ?: LocalPlaylistRepository.DEFAULT_JSON
+        runCatching {
+            localPlaylistDao?.allTracks()?.firstNotNullOfOrNull { row ->
+                runCatching { decoder.decodeFromString(Track.serializer(), row.trackJson) }
+                    .getOrNull()
+                    ?.takeIf { it.albumId == id }
+            }
+        }.getOrNull()?.let { track ->
+            if (targetName.isBlank()) targetName = track.album.trim()
+            if (targetArtist.isBlank()) targetArtist = track.artist.trim()
+        }
+        return targetName to targetArtist
+    }
+
+    private suspend fun discoverArtistHint(
+        id: String,
+        nameHint: String,
+        cachedArtist: ArtistDetail?,
+    ): String {
+        var targetName = nameHint.trim()
+        if (targetName.isNotBlank()) return targetName
+
+        if (cachedArtist != null) {
+            targetName = cachedArtist.name.trim()
+            if (targetName.isNotBlank()) return targetName
+        }
+
+        runCatching {
+            downloadDao?.completed()?.firstOrNull { it.artistId == id }?.artist?.trim()
+        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+
+        runCatching {
+            cachedTracks?.get()?.all()?.firstOrNull { it.artistId == id }?.artist?.trim()
+        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+
+        val decoder = json ?: LocalPlaylistRepository.DEFAULT_JSON
+        runCatching {
+            localPlaylistDao?.allTracks()?.firstNotNullOfOrNull { row ->
+                runCatching { decoder.decodeFromString(Track.serializer(), row.trackJson) }
+                    .getOrNull()
+                    ?.takeIf { it.artistId == id }
+                    ?.artist
+                    ?.trim()
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+
+        return ""
+    }
+
+    private suspend fun resolveAlbumFallback(
+        id: String,
+        nameHint: String,
+        artistHint: String,
+    ): AlbumDetail? {
+        val cachedAlbum = readCachedAlbum(id)
+        val (targetAlbum, targetArtist) = discoverAlbumHint(id, nameHint, artistHint, cachedAlbum)
+        val normTargetAlbum = FederatedDeduplicator.normalizeText(targetAlbum)
+        val normTargetArtist = FederatedDeduplicator.normalizeText(targetArtist)
+        if (normTargetAlbum.isNotBlank()) {
+            val ownerId = GlobalId.profileIdOrNull(id)
+            val candidates = enabled().filter { it.profile.id != ownerId }
+            val timeoutMs = readSettings().federatedTimeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+            for (candidate in candidates) {
+                val searchRes = try {
+                    withTimeoutOrNull(timeoutMs) {
+                        candidate.search(query = targetAlbum, artistCount = 10, albumCount = 10, songCount = 0)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                val match = (searchRes as? Result.Ok)?.value?.albums?.firstOrNull { album ->
+                    FederatedDeduplicator.normalizeText(album.name) == normTargetAlbum &&
+                        (normTargetArtist.isBlank() || FederatedDeduplicator.normalizeText(album.artist) == normTargetArtist)
+                }
+                if (match != null) {
+                    val detailRes = try {
+                        withTimeoutOrNull(timeoutMs) { candidate.album(match.id) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (detailRes is Result.Ok) return detailRes.value
+                }
+            }
+        }
+        return cachedAlbum
+    }
+
+    private suspend fun resolveArtistFallback(
+        id: String,
+        nameHint: String,
+    ): ArtistDetail? {
+        val cachedArtist = readCachedArtist(id)
+        val targetArtist = discoverArtistHint(id, nameHint, cachedArtist)
+        val normTargetArtist = FederatedDeduplicator.normalizeText(targetArtist)
+        if (normTargetArtist.isNotBlank()) {
+            val ownerId = GlobalId.profileIdOrNull(id)
+            val candidates = enabled().filter { it.profile.id != ownerId }
+            val timeoutMs = readSettings().federatedTimeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+            for (candidate in candidates) {
+                val searchRes = try {
+                    withTimeoutOrNull(timeoutMs) {
+                        candidate.search(query = targetArtist, artistCount = 10, albumCount = 10, songCount = 0)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                val match = (searchRes as? Result.Ok)?.value?.artists?.firstOrNull { artist ->
+                    FederatedDeduplicator.normalizeText(artist.name) == normTargetArtist
+                }
+                if (match != null) {
+                    val detailRes = try {
+                        withTimeoutOrNull(timeoutMs) { candidate.artist(match.id) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (detailRes is Result.Ok) return detailRes.value
+                }
+            }
+        }
+        return cachedArtist
     }
 
     override suspend fun randomSongs(size: Int, genre: String?): Result<List<Track>> =
@@ -906,7 +1175,7 @@ class FederatedMusicRepository internal constructor(
             )
         }
         if (id in GlobalId.VIRTUAL_IDS) return null
-        return resolveBackend(id)?.cachedPlaylist(id)
+        return resolveAnyBackend(id)?.cachedPlaylist(id)
     }
 
     override suspend fun starred(): Result<StarredCollection> {
@@ -1264,7 +1533,7 @@ class FederatedMusicRepository internal constructor(
 
     override fun streamUrl(track: Track, maxBitrate: Int, format: String): String {
         if (track.isLocal) return track.localUri.orEmpty()
-        val backend = track.sourceProfileId?.let { get(it) } ?: resolveBackend(track.id)
+        val backend = track.sourceProfileId?.let { get(it) } ?: resolveAnyBackend(track.id)
             ?: throw IllegalStateException("No backend registered for track ${track.id}")
         return backend.streamUrl(track, maxBitrate, format)
     }
@@ -1280,12 +1549,12 @@ class FederatedMusicRepository internal constructor(
         ) {
             return coverArtId
         }
-        return resolveBackend(coverArtId)?.coverArtUrl(coverArtId, size)
+        return resolveAnyBackend(coverArtId)?.coverArtUrl(coverArtId, size)
     }
 
     override fun downloadUrl(track: Track): String {
         if (track.isLocal) return track.localUri.orEmpty()
-        val backend = track.sourceProfileId?.let { get(it) } ?: resolveBackend(track.id)
+        val backend = track.sourceProfileId?.let { get(it) } ?: resolveAnyBackend(track.id)
             ?: throw IllegalStateException("No backend registered for track ${track.id}")
         return backend.downloadUrl(track)
     }

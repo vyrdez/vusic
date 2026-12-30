@@ -118,13 +118,15 @@ fun EntityActionsSheet(
     onDeletePlaylist: ((Playlist) -> Unit)? = null,
     onAlbum: (String) -> Unit,
     onArtist: (String) -> Unit,
+    onAlbumWithHint: ((String, String, String) -> Unit)? = null,
+    onArtistWithHint: ((String, String) -> Unit)? = null,
 ) {
     if (target == null) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         when (target) {
-            is ActionTarget.Track -> TrackSheetContent(target.track, onDismiss, player, repo, settings, messenger, favs, downloads, playlistEvents, onStartRadio, onAlbum, onArtist)
-            is ActionTarget.Album -> AlbumSheetContent(target.album, target.tracks, onDismiss, player, repo, settings, messenger, downloads, playlistEvents, onStartRadio, onAlbum, onArtist)
+            is ActionTarget.Track -> TrackSheetContent(target.track, onDismiss, player, repo, settings, messenger, favs, downloads, playlistEvents, onStartRadio, onAlbum, onArtist, onAlbumWithHint, onArtistWithHint)
+            is ActionTarget.Album -> AlbumSheetContent(target.album, target.tracks, onDismiss, player, repo, settings, messenger, downloads, playlistEvents, onStartRadio, onAlbum, onArtist, onArtistWithHint)
             is ActionTarget.Artist -> ArtistSheetContent(target.artist, onDismiss, player, repo, settings, messenger, downloads, playlistEvents, onStartRadio, onAlbum, onArtist)
             is ActionTarget.Playlist -> PlaylistSheetContent(target.playlist, target.tracks, onDismiss, player, repo, settings, messenger, downloads, cachedTracks, playlistEvents, onDeletePlaylist, onAlbum, onArtist)
         }
@@ -342,6 +344,8 @@ private fun TrackSheetContent(
     onStartRadio: () -> Unit,
     onAlbum: (String) -> Unit,
     onArtist: (String) -> Unit,
+    onAlbumWithHint: ((String, String, String) -> Unit)? = null,
+    onArtistWithHint: ((String, String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -454,10 +458,20 @@ private fun TrackSheetContent(
         DownloadTrackRow(track, downloads, messenger, scope)
     }
     if (gating.canNavigateAlbum) {
-        SheetRow("Go to album", Icons.Default.Album, onClick = { closeAnd { onAlbum(track.albumId!!) } })
+        SheetRow("Go to album", Icons.Default.Album, onClick = {
+            closeAnd {
+                val id = track.albumId!!
+                if (onAlbumWithHint != null) onAlbumWithHint(id, track.album, track.artist) else onAlbum(id)
+            }
+        })
     }
     if (gating.canNavigateArtist) {
-        SheetRow("Go to artist", Icons.Default.Person, onClick = { closeAnd { onArtist(track.artistId!!) } })
+        SheetRow("Go to artist", Icons.Default.Person, onClick = {
+            closeAnd {
+                val id = track.artistId!!
+                if (onArtistWithHint != null) onArtistWithHint(id, track.artist) else onArtist(id)
+            }
+        })
     }
     SheetRow("View song details", Icons.Default.Info, onClick = { showDetails = true })
     if (gating.canPin) {
@@ -493,6 +507,7 @@ private fun AlbumSheetContent(
     onStartRadio: () -> Unit,
     onAlbum: (String) -> Unit,
     onArtist: (String) -> Unit,
+    onArtistWithHint: ((String, String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -589,7 +604,11 @@ private fun AlbumSheetContent(
         DownloadAlbumRow(album, tracks, downloads, messenger, scope)
     }
     if (album.artistId?.isNotBlank() == true) {
-        SheetRow("Go to artist", Icons.Default.Person, onClick = { closeAnd { onArtist(album.artistId) } })
+        SheetRow("Go to artist", Icons.Default.Person, onClick = {
+            closeAnd {
+                if (onArtistWithHint != null) onArtistWithHint(album.artistId, album.artist) else onArtist(album.artistId)
+            }
+        })
     }
     SheetRow("View album details", Icons.Default.Info, onClick = { showDetails = true })
     if (!isLocalAlbum) {
