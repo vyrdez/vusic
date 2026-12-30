@@ -250,7 +250,34 @@ class DriveRangeReader internal constructor(
             initialBytes[2] == 'g'.code.toByte() &&
             initialBytes[3] == 'S'.code.toByte()
         ) {
-            val parsed = DriveTagParser.parseOgg(initialBytes, effectiveFileSize)
+            var parsed = DriveTagParser.parseOgg(initialBytes, effectiveFileSize)
+            if (parsed != null && parsed.durationSec == 0 && effectiveFileSize > 0L) {
+                val streamInfo = DriveTagParser.inspectOggStreamInfo(initialBytes)
+                if (streamInfo != null) {
+                    val tailBytes = if (effectiveFileSize <= initialBytes.size.toLong()) {
+                        initialBytes
+                    } else {
+                        val tailStart = (effectiveFileSize - 65_536L).coerceAtLeast(0L)
+                        runCatching {
+                            fetchRange(profileId, fileId, tailStart, effectiveFileSize - 1L).bytes
+                        }.getOrNull()
+                    }
+                    val granulePos = tailBytes?.let { DriveTagParser.extractOggLastGranulePosition(it) }
+                    if (granulePos != null && granulePos > 0L) {
+                        val dur = DriveTagParser.computeOggDurationSec(streamInfo, granulePos)
+                        if (dur > 0) {
+                            parsed = parsed.copy(
+                                durationSec = dur,
+                                bitRateKbps = DriveTagParser.normalizeBitrate(
+                                    rawKbps = null,
+                                    durationSec = dur,
+                                    fileSizeBytes = effectiveFileSize,
+                                ) ?: parsed.bitRateKbps,
+                            )
+                        }
+                    }
+                }
+            }
             val lyrics = parsed?.lyrics ?: EmbeddedLyricsExtractor.extract(ByteArrayInputStream(initialBytes))
             return TagExtractionOutput(
                 parsed = parsed?.copy(lyrics = lyrics),
@@ -322,6 +349,32 @@ class DriveRangeReader internal constructor(
                         fileSizeBytes = effectiveFileSize,
                     )
                     tags = mergeTags(tags, tailResult.tags, effectiveFileSize)
+                }
+            }
+        }
+
+        // If duration is still unknown (e.g. >512 KB APIC header without TLEN), seek directly
+        // to the start of the MPEG audio stream and parse Xing/Info/VBRI or CBR headers.
+        if (tags != null && tags.durationSec == 0 && header.totalTagSpanBytes < effectiveFileSize) {
+            val audioStart = header.totalTagSpanBytes
+            val audioEnd = minOf(audioStart + 8191L, effectiveFileSize - 1L)
+            if (audioEnd >= audioStart) {
+                val windowLen = audioEnd - audioStart + 1L
+                val audioBytes = sliceInMemory(
+                    EmbeddedArtDescriptor(offset = audioStart, size = windowLen, mimeType = ""),
+                    buffers,
+                ) ?: runCatching {
+                    fetchRange(profileId, fileId, audioStart, audioEnd).bytes
+                }.getOrNull()
+                if (audioBytes != null && audioBytes.isNotEmpty()) {
+                    val mpegTags = DriveTagParser.parseRawMpegAudioAtOffset(
+                        buffer = audioBytes,
+                        audioStartFileOffset = audioStart,
+                        fileSizeBytes = effectiveFileSize,
+                    )
+                    if (mpegTags != null) {
+                        tags = mergeTags(tags, mpegTags, effectiveFileSize)
+                    }
                 }
             }
         }
@@ -415,7 +468,11 @@ class DriveRangeReader internal constructor(
             moovFileOffset = moov.moovOffset,
             fileSizeBytes = effectiveFileSize,
         )
-        val lyrics = EmbeddedLyricsExtractor.extract(ByteArrayInputStream(moov.moovBytes)) ?: parsedTags?.lyrics
+        val lyrics = if (moov.isTruncated) {
+            parsedTags?.lyrics
+        } else {
+            EmbeddedLyricsExtractor.extract(ByteArrayInputStream(moov.moovBytes)) ?: parsedTags?.lyrics
+        }
         val merged = parsedTags?.copy(lyrics = lyrics, tagsFound = parsedTags.tagsFound || lyrics != null)
         return TagExtractionOutput(
             parsed = merged,

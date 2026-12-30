@@ -370,6 +370,7 @@ class JellyfinLyricsProviderTest {
         override suspend fun remove(id: String) {
             entries.remove(id)
         }
+        override suspend fun deleteBySource(source: String): Int = 0
         override suspend fun deleteByProfile(profileId: String) {
             entries.entries.removeAll { it.value.profileId == profileId }
         }

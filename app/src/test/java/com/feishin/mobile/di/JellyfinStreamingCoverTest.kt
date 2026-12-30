@@ -224,6 +224,7 @@ class JellyfinStreamingCoverTest {
             flow.value = rows.values.toList()
         }
         override suspend fun touchPlayed(id: String, now: Long) = Unit
+        override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
         override suspend fun delete(id: String) {
             rows.remove(id)
             flow.value = rows.values.toList()

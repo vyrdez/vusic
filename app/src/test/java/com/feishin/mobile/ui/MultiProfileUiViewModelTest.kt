@@ -555,6 +555,7 @@ class MultiProfileUiViewModelTest {
         override suspend fun byId(id: String) = rows[id]
         override suspend fun upsert(track: CachedTrackEntity) { rows[track.songId] = track }
         override suspend fun touchPlayed(id: String, now: Long) = Unit
+        override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
         override suspend fun delete(id: String) { rows.remove(id) }
         override suspend fun deleteByProfile(profileId: String) { rows.entries.removeIf { it.value.profileId == profileId } }
         override suspend fun clear() { rows.clear() }

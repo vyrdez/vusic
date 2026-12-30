@@ -491,6 +491,77 @@ class DriveLibraryIndexerTest {
     }
 
     @Test
+    fun `incremental sync re-processes rows with tagsParsed true and durationSec zero while skipping positive duration`() = runTest {
+        val profile = driveProfile(id = "gd1", rootFolderId = "root-1")
+        val h = createHarness(backgroundScope, profile)
+        val modIso = "2026-11-28T10:00:00Z"
+        val modMs = java.time.Instant.parse(modIso).toEpochMilli()
+
+        // Pre-seed two already-parsed rows at the exact same modifiedTimeMs:
+        // f-zero has durationSec = 0 (must re-process), f-ok has durationSec = 180 (must skip).
+        h.trackDao.upsertAll(
+            listOf(
+                DriveTrackEntity(
+                    songId = "gd1:f-zero",
+                    profileId = "gd1",
+                    driveFileId = "f-zero",
+                    fileName = "zero.mp3",
+                    title = "Zero",
+                    artist = "Artist",
+                    album = "Album",
+                    albumKey = "gd1:alb:1",
+                    artistKey = "gd1:art:1",
+                    durationSec = 0,
+                    modifiedTimeMs = modMs,
+                    tagsParsed = true,
+                ),
+                DriveTrackEntity(
+                    songId = "gd1:f-ok",
+                    profileId = "gd1",
+                    driveFileId = "f-ok",
+                    fileName = "ok.mp3",
+                    title = "Ok",
+                    artist = "Artist",
+                    album = "Album",
+                    albumKey = "gd1:alb:1",
+                    artistKey = "gd1:art:1",
+                    durationSec = 180,
+                    modifiedTimeMs = modMs,
+                    tagsParsed = true,
+                ),
+            ),
+        )
+
+        val healedMp3 = buildId3v2Mp3(title = "Zero Healed", artist = "Artist", album = "Album", durationSec = 245)
+        val rangeFetchIds = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl ?: return MockResponse().setResponseCode(400)
+                if (url.queryParameter("alt") == "media") {
+                    val id = url.pathSegments.last()
+                    rangeFetchIds += id
+                    return rangeResponse(request.getHeader("Range"), healedMp3)
+                }
+                val body = """
+                    {
+                      "files": [
+                        {"id": "f-zero", "name": "zero.mp3", "mimeType": "audio/mpeg", "size": "${healedMp3.size}", "modifiedTime": "$modIso", "parents": ["root-1"]},
+                        {"id": "f-ok", "name": "ok.mp3", "mimeType": "audio/mpeg", "size": "${healedMp3.size}", "modifiedTime": "$modIso", "parents": ["root-1"]}
+                      ]
+                    }
+                """.trimIndent()
+                return MockResponse().setResponseCode(200).setBody(body)
+            }
+        }
+
+        val scan = h.indexer.scanNow("gd1") as Result.Ok
+        assertEquals(2, scan.value.count)
+        assertEquals(listOf("f-zero"), rangeFetchIds)
+        assertEquals(245, h.trackDao.trackById("gd1:f-zero")?.durationSec)
+        assertEquals(180, h.trackDao.trackById("gd1:f-ok")?.durationSec)
+    }
+
+    @Test
     fun `metered network guard defers Range tag fetches and next unmetered scan parses them`() = runTest {
         val profile = driveProfile(id = "gd1", rootFolderId = "root-1")
         var metered = true
@@ -627,12 +698,16 @@ class DriveLibraryIndexerTest {
         artist: String,
         album: String,
         apicJpeg: ByteArray? = null,
+        durationSec: Int = 180,
     ): ByteArray {
         val frames = mutableListOf(
             id3TextFrame("TIT2", title),
             id3TextFrame("TPE1", artist),
             id3TextFrame("TALB", album),
         )
+        if (durationSec > 0) {
+            frames += id3TextFrame("TLEN", (durationSec * 1000L).toString())
+        }
         if (apicJpeg != null) {
             frames += id3ApicFrame(apicJpeg)
         }
@@ -676,8 +751,16 @@ class DriveLibraryIndexerTest {
         override suspend fun allIdsAndModTimes(profileId: String): List<DriveFileModTime> =
             synchronized(rows) {
                 rows.values.filter { it.profileId == profileId }.map {
-                    DriveFileModTime(it.songId, it.driveFileId, it.modifiedTimeMs, it.tagsParsed)
+                    DriveFileModTime(it.songId, it.driveFileId, it.modifiedTimeMs, it.tagsParsed, it.durationSec)
                 }
+            }
+
+        override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int =
+            synchronized(rows) {
+                val existing = rows[songId] ?: return 0
+                if (existing.durationSec > 0) return 0
+                rows[songId] = existing.copy(durationSec = durationSec)
+                1
             }
 
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) {

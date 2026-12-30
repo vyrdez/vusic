@@ -165,9 +165,20 @@ object DriveTagParser {
         )
     }
 
-    fun parseRawMpegAudio(buffer: ByteArray, fileSizeBytes: Long): ParsedAudioTags? {
+    fun parseRawMpegAudio(buffer: ByteArray, fileSizeBytes: Long): ParsedAudioTags? =
+        parseRawMpegAudioAtOffset(buffer, audioStartFileOffset = 0L, fileSizeBytes = fileSizeBytes)
+
+    /**
+     * Scans MPEG audio frames in [buffer] whose first byte corresponds to [audioStartFileOffset]
+     * in the underlying file (used after seeking past oversized ID3v2 headers).
+     */
+    fun parseRawMpegAudioAtOffset(
+        buffer: ByteArray,
+        audioStartFileOffset: Long,
+        fileSizeBytes: Long,
+    ): ParsedAudioTags? {
         val acc = TagAccumulator()
-        parseMpegHeader(buffer, 0, fileSizeBytes, 0L, acc)
+        parseMpegHeader(buffer, 0, fileSizeBytes, audioStartFileOffset, acc)
         return if (acc.durationSec > 0 || acc.bitRateKbps != null) acc.build(fileSizeBytes) else null
     }
 
@@ -282,6 +293,7 @@ object DriveTagParser {
     ): ParsedAudioTags? {
         val header = readMp4BoxHeader(moovBytes, 0, moovBytes.size) ?: return null
         if (header.type != "moov") return null
+        val isTruncated = header.totalSize > moovBytes.size.toLong()
         val acc = TagAccumulator()
         val end = minOf(moovBytes.size.toLong(), header.totalSize).toInt().coerceAtLeast(header.payloadOffset)
         parseMp4Boxes(
@@ -290,17 +302,68 @@ object DriveTagParser {
             end = end,
             baseOffset = moovFileOffset,
             acc = acc,
+            allowPartialContainers = isTruncated,
         )
         return acc.build(fileSizeBytes)
     }
 
-    fun parseOgg(buffer: ByteArray, fileSizeBytes: Long = 0L): ParsedAudioTags? {
-        if (buffer.size < 27 ||
-            buffer[0] != 'O'.code.toByte() ||
-            buffer[1] != 'g'.code.toByte() ||
-            buffer[2] != 'g'.code.toByte() ||
-            buffer[3] != 'S'.code.toByte()
-        ) {
+    data class OggStreamInfo(
+        val isOpus: Boolean,
+        val sampleRate: Int,
+        val preSkip: Int = 0,
+    )
+
+    fun inspectOggStreamInfo(buffer: ByteArray): OggStreamInfo? {
+        if (buffer.size < 27 || !isOggSyncAt(buffer, 0)) return null
+        val idPacket = readOggPackets(buffer, maxPackets = 1).firstOrNull() ?: return null
+        return parseOggIdPacket(idPacket)
+    }
+
+    /**
+     * Scans backward through [tailBytes] for the last valid `"OggS"` page header
+     * carrying a positive granule position.
+     */
+    fun extractOggLastGranulePosition(tailBytes: ByteArray): Long? {
+        if (tailBytes.size < 27) return null
+        var pos = tailBytes.size - 27
+        while (pos >= 0) {
+            if (isOggSyncAt(tailBytes, pos) &&
+                tailBytes[pos + 4] == 0.toByte() &&
+                (tailBytes[pos + 5].toInt() and 0xF8) == 0
+            ) {
+                val numSegs = tailBytes[pos + 26].toInt() and 0xFF
+                val segTableStart = pos + 27
+                if (segTableStart + numSegs <= tailBytes.size) {
+                    var payloadLen = 0
+                    for (i in 0 until numSegs) {
+                        payloadLen += tailBytes[segTableStart + i].toInt() and 0xFF
+                    }
+                    if (segTableStart + numSegs + payloadLen <= tailBytes.size) {
+                        val granule = readInt64LE(tailBytes, pos + 6)
+                        if (granule > 0L) return granule
+                    }
+                }
+            }
+            pos--
+        }
+        return null
+    }
+
+    fun computeOggDurationSec(streamInfo: OggStreamInfo, granulePos: Long): Int {
+        if (granulePos <= 0L) return 0
+        return if (streamInfo.isOpus) {
+            ((granulePos - streamInfo.preSkip.toLong()).coerceAtLeast(0L) / 48_000L).toInt()
+        } else {
+            if (streamInfo.sampleRate <= 0) 0 else (granulePos / streamInfo.sampleRate.toLong()).toInt()
+        }
+    }
+
+    fun parseOgg(
+        buffer: ByteArray,
+        fileSizeBytes: Long = 0L,
+        tailBuffer: ByteArray? = null,
+    ): ParsedAudioTags? {
+        if (buffer.size < 27 || !isOggSyncAt(buffer, 0)) {
             return null
         }
 
@@ -311,7 +374,8 @@ object DriveTagParser {
         var nominalBitrateBps = 0
 
         val idPacket = packets[0]
-        if (idPacket.size >= 28 &&
+        val streamInfo = parseOggIdPacket(idPacket)
+        if (idPacket.size >= 24 &&
             idPacket[0] == 1.toByte() &&
             String(idPacket, 1, 6, StandardCharsets.ISO_8859_1) == "vorbis"
         ) {
@@ -337,12 +401,51 @@ object DriveTagParser {
         if (nominalBitrateBps > 0) {
             acc.bitRateKbps = (nominalBitrateBps / 1000).takeIf { it > 0 }
         }
+        if (streamInfo != null && tailBuffer != null) {
+            val granulePos = extractOggLastGranulePosition(tailBuffer)
+            if (granulePos != null) {
+                val dur = computeOggDurationSec(streamInfo, granulePos)
+                if (dur > 0) {
+                    acc.durationSec = dur
+                    if (fileSizeBytes > 0L) {
+                        acc.bitRateKbps = ((fileSizeBytes * 8L) / (dur.toLong() * 1000L)).toInt()
+                            .takeIf { it > 0 } ?: acc.bitRateKbps
+                    }
+                }
+            }
+        }
         if (acc.durationSec == 0 && (acc.bitRateKbps ?: 0) > 0 && fileSizeBytes > 0L) {
             acc.durationSec = ((fileSizeBytes * 8L) / (acc.bitRateKbps!! * 1000L)).toInt()
         }
 
         return acc.build(fileSizeBytes)
     }
+
+    private fun parseOggIdPacket(idPacket: ByteArray): OggStreamInfo? {
+        if (idPacket.size >= 12 &&
+            String(idPacket, 0, 8, StandardCharsets.ISO_8859_1) == "OpusHead"
+        ) {
+            val preSkip = readUint16LE(idPacket, 10)
+            return OggStreamInfo(isOpus = true, sampleRate = 48_000, preSkip = preSkip)
+        }
+        if (idPacket.size >= 16 &&
+            idPacket[0] == 1.toByte() &&
+            String(idPacket, 1, 6, StandardCharsets.ISO_8859_1) == "vorbis"
+        ) {
+            val sampleRate = readUint32LE(idPacket, 12).toInt()
+            if (sampleRate > 0) {
+                return OggStreamInfo(isOpus = false, sampleRate = sampleRate)
+            }
+        }
+        return null
+    }
+
+    private fun isOggSyncAt(buf: ByteArray, offset: Int): Boolean =
+        offset + 4 <= buf.size &&
+            buf[offset] == 'O'.code.toByte() &&
+            buf[offset + 1] == 'g'.code.toByte() &&
+            buf[offset + 2] == 'g'.code.toByte() &&
+            buf[offset + 3] == 'S'.code.toByte()
 
     // --- Deterministic Filename & Parent Folder Inference ---
 
@@ -841,21 +944,37 @@ object DriveTagParser {
         end: Int,
         baseOffset: Long,
         acc: TagAccumulator,
+        allowPartialContainers: Boolean = false,
     ) {
         var pos = start
         while (pos + 8 <= end) {
             val box = readMp4BoxHeader(data, pos, end) ?: break
             val boxEndLong = pos.toLong() + box.totalSize
-            if (boxEndLong > end.toLong() || boxEndLong <= pos.toLong()) break
+            if (boxEndLong <= pos.toLong()) break
+            val isContainer = box.type == "udta" || box.type == "ilst" ||
+                box.type == "trak" || box.type == "mdia" || box.type == "meta"
+            if (boxEndLong > end.toLong()) {
+                if (allowPartialContainers && isContainer) {
+                    val clampedEnd = end
+                    if (box.type == "meta") {
+                        if (box.payloadOffset + 4 <= clampedEnd) {
+                            parseMp4Boxes(data, box.payloadOffset + 4, clampedEnd, baseOffset, acc, true)
+                        }
+                    } else {
+                        parseMp4Boxes(data, box.payloadOffset, clampedEnd, baseOffset, acc, true)
+                    }
+                }
+                break
+            }
             val boxEnd = boxEndLong.toInt()
 
             when (box.type) {
                 "udta", "ilst", "trak", "mdia" -> {
-                    parseMp4Boxes(data, box.payloadOffset, boxEnd, baseOffset, acc)
+                    parseMp4Boxes(data, box.payloadOffset, boxEnd, baseOffset, acc, allowPartialContainers)
                 }
                 "meta" -> {
                     if (box.payloadOffset + 4 <= boxEnd) {
-                        parseMp4Boxes(data, box.payloadOffset + 4, boxEnd, baseOffset, acc)
+                        parseMp4Boxes(data, box.payloadOffset + 4, boxEnd, baseOffset, acc, allowPartialContainers)
                     }
                 }
                 "mvhd" -> parseMp4DurationBox(data, box.payloadOffset, boxEnd, overwrite = true, acc = acc)
@@ -890,7 +1009,9 @@ object DriveTagParser {
                         Lyrics(emptyList(), 0, LyricsKind.PLAIN, plainText = text, source = LyricsSource.FILE_TAGS)
                     }
                 }
-                "covr" -> parseMp4Covr(data, box.payloadOffset, boxEnd, baseOffset, acc)
+                "covr" -> if (!allowPartialContainers) {
+                    parseMp4Covr(data, box.payloadOffset, boxEnd, baseOffset, acc)
+                }
             }
 
             pos = boxEnd
@@ -1025,11 +1146,28 @@ object DriveTagParser {
             ((buf[offset + 2].toInt() and 0x7F) shl 7) or
             (buf[offset + 3].toInt() and 0x7F)
 
+    private fun readUint16LE(buf: ByteArray, offset: Int): Int =
+        (buf[offset].toInt() and 0xFF) or
+            ((buf[offset + 1].toInt() and 0xFF) shl 8)
+
     private fun readInt32LE(buf: ByteArray, offset: Int): Int =
         (buf[offset].toInt() and 0xFF) or
             ((buf[offset + 1].toInt() and 0xFF) shl 8) or
             ((buf[offset + 2].toInt() and 0xFF) shl 16) or
             ((buf[offset + 3].toInt() and 0xFF) shl 24)
+
+    private fun readUint32LE(buf: ByteArray, offset: Int): Long =
+        readInt32LE(buf, offset).toLong() and 0xFFFFFFFFL
+
+    private fun readInt64LE(buf: ByteArray, offset: Int): Long =
+        (buf[offset].toLong() and 0xFF) or
+            ((buf[offset + 1].toLong() and 0xFF) shl 8) or
+            ((buf[offset + 2].toLong() and 0xFF) shl 16) or
+            ((buf[offset + 3].toLong() and 0xFF) shl 24) or
+            ((buf[offset + 4].toLong() and 0xFF) shl 32) or
+            ((buf[offset + 5].toLong() and 0xFF) shl 40) or
+            ((buf[offset + 6].toLong() and 0xFF) shl 48) or
+            ((buf[offset + 7].toLong() and 0xFF) shl 56)
 
     private fun parseTrackNumber(raw: String): Int? =
         raw.substringBefore('/').trim().toIntOrNull()?.takeIf { it > 0 }

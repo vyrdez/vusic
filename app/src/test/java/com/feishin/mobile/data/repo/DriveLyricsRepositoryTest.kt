@@ -271,6 +271,7 @@ class DriveLyricsRepositoryTest {
     ) : DriveTrackDao {
         override suspend fun embeddedLyrics(songId: String): String? = lyricsBySongId[songId]
         override suspend fun allIdsAndModTimes(profileId: String): List<DriveFileModTime> = emptyList()
+        override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) = Unit
         override suspend fun deleteByIds(songIds: List<String>) = Unit
         override suspend fun clearProfile(profileId: String) = Unit
@@ -303,6 +304,7 @@ class DriveLyricsRepositoryTest {
         override suspend fun remove(id: String) {
             entries.remove(id)
         }
+        override suspend fun deleteBySource(source: String): Int = 0
         override suspend fun deleteByProfile(profileId: String) {
             entries.entries.removeAll { it.value.profileId == profileId }
         }

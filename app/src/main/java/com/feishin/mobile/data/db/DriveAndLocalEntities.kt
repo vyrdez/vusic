@@ -59,6 +59,7 @@ data class DriveFileModTime(
     val driveFileId: String,
     val modifiedTimeMs: Long,
     val tagsParsed: Boolean,
+    val durationSec: Int = 0,
 )
 
 /** Aggregated album projection derived from `drive_tracks` (and optionally `local_play_history`). */
@@ -94,8 +95,11 @@ data class DriveGenreRow(
 
 @Dao
 interface DriveTrackDao {
-    @Query("SELECT songId, driveFileId, modifiedTimeMs, tagsParsed FROM drive_tracks WHERE profileId = :profileId")
+    @Query("SELECT songId, driveFileId, modifiedTimeMs, tagsParsed, durationSec FROM drive_tracks WHERE profileId = :profileId")
     suspend fun allIdsAndModTimes(profileId: String): List<DriveFileModTime>
+
+    @Query("UPDATE drive_tracks SET durationSec = :durationSec WHERE songId = :songId AND durationSec <= 0")
+    suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(tracks: List<DriveTrackEntity>)

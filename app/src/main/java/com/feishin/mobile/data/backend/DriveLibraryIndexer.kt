@@ -329,7 +329,7 @@ class DriveLibraryIndexer internal constructor(
         for (item in discovery.files) {
             val existing = existingByFileId[item.file.id]
             val remoteModMs = item.file.modifiedTimeMs
-            if (existing != null && remoteModMs <= existing.modifiedTimeMs && existing.tagsParsed) {
+            if (existing != null && remoteModMs <= existing.modifiedTimeMs && existing.tagsParsed && existing.durationSec > 0) {
                 processedCount.incrementAndGet()
             } else {
                 toProcess.add(item)

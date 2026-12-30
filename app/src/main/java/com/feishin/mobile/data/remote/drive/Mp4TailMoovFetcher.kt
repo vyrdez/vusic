@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets
 data class MoovBoxResult(
     val moovOffset: Long,
     val moovBytes: ByteArray,
+    val isTruncated: Boolean = false,
 )
 
 /**
@@ -15,6 +16,7 @@ data class MoovBoxResult(
 object Mp4TailMoovFetcher {
     const val MAX_BOX_HOPS = 32
     val MAX_MOOV_BYTES: Long = EmbeddedLyricsExtractor.MAX_TAG_BYTES.toLong()
+    const val MAX_OVERSIZED_MOOV_PEEK_BYTES = 131_072L
 
     suspend fun fetchMoov(
         initialBuffer: ByteArray,
@@ -68,7 +70,17 @@ object Mp4TailMoovFetcher {
             if (atomSize < 8L || atomSize > fileSizeBytes - offset) return null
 
             if (boxType == "moov") {
-                if (atomSize > MAX_MOOV_BYTES) return null
+                if (atomSize > MAX_MOOV_BYTES) {
+                    val peekSize = minOf(atomSize, MAX_OVERSIZED_MOOV_PEEK_BYTES)
+                    val moovBytes = if (offset + peekSize <= initialBuffer.size.toLong()) {
+                        initialBuffer.copyOfRange(offset.toInt(), (offset + peekSize).toInt())
+                    } else {
+                        fetchRange(offset, offset + peekSize - 1L)
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: return null
+                    }
+                    return MoovBoxResult(moovOffset = offset, moovBytes = moovBytes, isTruncated = true)
+                }
                 val moovBytes = if (offset + atomSize <= initialBuffer.size.toLong()) {
                     initialBuffer.copyOfRange(offset.toInt(), (offset + atomSize).toInt())
                 } else {

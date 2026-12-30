@@ -343,6 +343,9 @@ interface CachedTrackDao {
     @Query("UPDATE cached_tracks SET lastPlayedAt = :now WHERE songId = :id")
     suspend fun touchPlayed(id: String, now: Long = System.currentTimeMillis())
 
+    @Query("UPDATE cached_tracks SET durationSec = :durationSec WHERE songId = :songId AND durationSec <= 0")
+    suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int
+
     @Query("DELETE FROM cached_tracks WHERE songId = :id")
     suspend fun delete(id: String)
 
@@ -381,6 +384,9 @@ interface LyricsCacheDao {
 
     @Query("DELETE FROM lyrics_cache WHERE songId = :id")
     suspend fun remove(id: String)
+
+    @Query("DELETE FROM lyrics_cache WHERE json LIKE '%\"source\":\"' || :source || '\"%'")
+    suspend fun deleteBySource(source: String): Int
 
     @Query("DELETE FROM lyrics_cache WHERE profileId = :profileId")
     suspend fun deleteByProfile(profileId: String)

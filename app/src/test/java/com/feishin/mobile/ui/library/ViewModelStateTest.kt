@@ -223,6 +223,7 @@ class ViewModelStateTest {
             rows[track.songId] = track
         }
         override suspend fun touchPlayed(id: String, now: Long) {}
+        override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
         override suspend fun delete(id: String) {
             rows.remove(id)
         }

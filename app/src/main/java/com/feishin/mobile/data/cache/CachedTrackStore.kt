@@ -103,6 +103,12 @@ class CachedTrackStore @Inject constructor(
         if (dao.byId(songId) != null) dao.touchPlayed(songId)
     }
 
+    /** Backfills a missing (`<= 0`) duration without overwriting an existing positive value. */
+    suspend fun backfillDuration(songId: String, durationSec: Int) {
+        if (durationSec <= 0) return
+        dao.updateDurationIfZero(songId, durationSec)
+    }
+
     /**
      * Drops rows whose bytes are no longer fully in the cache (LRU eviction or
      * an external clear). Returns the removed ids.

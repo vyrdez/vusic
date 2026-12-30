@@ -298,6 +298,7 @@ class M3uParserTest {
         private val items: List<DriveTrackEntity>,
     ) : DriveTrackDao {
         override suspend fun allIdsAndModTimes(profileId: String): List<DriveFileModTime> = emptyList()
+        override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) = Unit
         override suspend fun deleteByIds(songIds: List<String>) = Unit
         override suspend fun clearProfile(profileId: String) = Unit

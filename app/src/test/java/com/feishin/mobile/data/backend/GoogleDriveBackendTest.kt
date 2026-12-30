@@ -478,8 +478,10 @@ class GoogleDriveBackendTest {
 
         override suspend fun allIdsAndModTimes(profileId: String): List<DriveFileModTime> =
             rows.values.filter { it.profileId == profileId }.map {
-                DriveFileModTime(it.songId, it.driveFileId, it.modifiedTimeMs, it.tagsParsed)
+                DriveFileModTime(it.songId, it.driveFileId, it.modifiedTimeMs, it.tagsParsed, it.durationSec)
             }
+
+        override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
 
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) {
             tracks.forEach { rows[it.songId] = it }

@@ -7,12 +7,14 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.feishin.mobile.core.common.GlobalId
 import com.feishin.mobile.core.common.QueueCommit
 import com.feishin.mobile.core.common.QueueOps
 import com.feishin.mobile.core.common.VLog
@@ -83,6 +85,7 @@ class PlayerManager @Inject constructor(
     private val network: com.feishin.mobile.data.network.NetworkMonitor,
     private val prefetch: PrefetchManager,
     private val cachedTracks: com.feishin.mobile.data.cache.CachedTrackStore,
+    private val driveTrackDao: com.feishin.mobile.data.db.DriveTrackDao,
     private val streamCache: androidx.media3.datasource.cache.SimpleCache,
     private val messenger: com.feishin.mobile.ui.components.UiMessenger,
 ) {
@@ -228,6 +231,23 @@ class PlayerManager @Inject constructor(
 
     private fun activePlayer(): Player? = localPlayer ?: controller
 
+    private fun maybeBackfillDuration(player: Player) {
+        val track = _current.value ?: return
+        if (track.durationSec > 0) return
+        val durationMs = player.duration
+        if (durationMs <= 0L || durationMs == C.TIME_UNSET) return
+        val sec = (durationMs / 1000L).toInt()
+        if (sec <= 0) return
+        _current.value = track.copy(durationSec = sec)
+        val songId = track.id
+        scope.launch(Dispatchers.IO) {
+            runCatching { cachedTracks.backfillDuration(songId, sec) }
+            if (GlobalId.profileIdOrNull(songId) != null) {
+                runCatching { driveTrackDao.updateDurationIfZero(songId, sec) }
+            }
+        }
+    }
+
     private val localPlayerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
@@ -269,6 +289,7 @@ class PlayerManager @Inject constructor(
         override fun onPlaybackStateChanged(playbackState: Int) {
             val p = localPlayer ?: return
             if (playbackState != Player.STATE_IDLE) _isPlaying.value = p.isPlaying
+            if (playbackState == Player.STATE_READY) maybeBackfillDuration(p)
         }
     }
 
@@ -460,6 +481,7 @@ class PlayerManager @Inject constructor(
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (localPlayer != null) return
                     if (playbackState != Player.STATE_IDLE) _isPlaying.value = c.isPlaying
+                    if (playbackState == Player.STATE_READY) maybeBackfillDuration(c)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {

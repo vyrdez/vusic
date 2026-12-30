@@ -293,6 +293,13 @@ class P12CacheAndDownloadTest {
             rows[id]?.let { rows[id] = it.copy(lastPlayedAt = now) }
             sync()
         }
+        override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int {
+            val existing = rows[songId] ?: return 0
+            if (existing.durationSec > 0) return 0
+            rows[songId] = existing.copy(durationSec = durationSec)
+            sync()
+            return 1
+        }
         override suspend fun delete(id: String) {
             rows.remove(id)
             sync()
