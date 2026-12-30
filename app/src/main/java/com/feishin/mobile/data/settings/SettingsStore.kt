@@ -156,6 +156,13 @@ class SettingsStore internal constructor(
         val federatedTimeoutMs = longPreferencesKey("federated_timeout_ms")
         // Appearance additions (P12.3-I)
         val hideMiniPlayerInSettings = booleanPreferencesKey("hide_mini_player_in_settings")
+        // In-app updater (P12.5-A)
+        val autoCheckUpdates = booleanPreferencesKey("auto_check_updates")
+        val autoDownloadUpdatesWifi = booleanPreferencesKey("auto_download_updates_wifi")
+        val lastUpdateCheckMs = longPreferencesKey("last_update_check_ms")
+        val updateEtag = stringPreferencesKey("update_etag")
+        val dismissedUpdateVersion = stringPreferencesKey("dismissed_update_version")
+        val cachedUpdateJson = stringPreferencesKey("cached_update_json")
     }
 
     data class Settings(
@@ -238,6 +245,13 @@ class SettingsStore internal constructor(
         val federatedTimeoutMs: Long = 4_000L,
         // Appearance additions (P12.3-I)
         val hideMiniPlayerInSettings: Boolean = false,
+        // In-app updater (P12.5-A)
+        val autoCheckUpdates: Boolean = true,
+        val autoDownloadUpdatesWifi: Boolean = false,
+        val lastUpdateCheckMs: Long = 0L,
+        val updateEtag: String = "",
+        val dismissedUpdateVersion: String = "",
+        val cachedUpdateJson: String = "",
     ) {
         /** Effective ReplayGain mode: the master switch overrides the picker. */
         val effectiveReplayGain: com.feishin.mobile.core.common.ReplayGainMode
@@ -340,6 +354,12 @@ class SettingsStore internal constructor(
             librarySourceFilter = p[K.librarySourceFilter]?.takeIf { it.isNotBlank() } ?: "ALL",
             federatedTimeoutMs = (p[K.federatedTimeoutMs] ?: 4_000L).coerceIn(2_000L, 10_000L),
             hideMiniPlayerInSettings = p[K.hideMiniPlayerInSettings] ?: false,
+            autoCheckUpdates = p[K.autoCheckUpdates] ?: true,
+            autoDownloadUpdatesWifi = p[K.autoDownloadUpdatesWifi] ?: false,
+            lastUpdateCheckMs = p[K.lastUpdateCheckMs] ?: 0L,
+            updateEtag = p[K.updateEtag].orEmpty(),
+            dismissedUpdateVersion = p[K.dismissedUpdateVersion].orEmpty(),
+            cachedUpdateJson = p[K.cachedUpdateJson].orEmpty(),
         ).also { latestSettings = it }
     }
 
@@ -526,6 +546,14 @@ class SettingsStore internal constructor(
         latestSettings = (latestSettings ?: Settings()).copy(librarySourceFilter = next)
     }
     suspend fun setFederatedTimeoutMs(v: Long) = edit { it[K.federatedTimeoutMs] = v.coerceIn(2_000L, 10_000L) }
+
+    // In-app updater setters (P12.5-A)
+    suspend fun setAutoCheckUpdates(enabled: Boolean) = edit { it[K.autoCheckUpdates] = enabled }
+    suspend fun setAutoDownloadUpdatesWifi(enabled: Boolean) = edit { it[K.autoDownloadUpdatesWifi] = enabled }
+    suspend fun setLastUpdateCheckMs(ms: Long) = edit { it[K.lastUpdateCheckMs] = ms }
+    suspend fun setUpdateEtag(etag: String) = edit { it[K.updateEtag] = etag }
+    suspend fun setDismissedUpdateVersion(version: String) = edit { it[K.dismissedUpdateVersion] = version }
+    suspend fun setCachedUpdateJson(json: String) = edit { it[K.cachedUpdateJson] = json }
 
     /** Per-tab sort choice, e.g. tab = "ALBUMS". */
     suspend fun setLibrarySort(tab: String, choice: com.feishin.mobile.core.common.SortChoice) =
