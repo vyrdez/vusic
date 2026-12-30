@@ -59,6 +59,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +84,8 @@ import com.feishin.mobile.core.common.CacheSizePolicy
 import com.feishin.mobile.core.common.QualityPolicy
 import com.feishin.mobile.core.common.ReplayGainMode
 import com.feishin.mobile.data.auth.ProfileAuthStatus
+import com.feishin.mobile.data.update.ApkInstaller
+import com.feishin.mobile.data.update.UpdateUiState
 import com.feishin.mobile.domain.model.BackendCapabilities
 import com.feishin.mobile.domain.model.BackendType
 import com.feishin.mobile.domain.model.ServerProfile
@@ -115,6 +120,8 @@ fun SettingsScreen(
     onLogout: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenLibraryDownloads: () -> Unit = onOpenDownloads,
+    openAboutRequest: Int = 0,
+    onAboutVisibleChanged: (Boolean) -> Unit = {},
 ) {
     var route by rememberSaveable { mutableStateOf(SettingsRoute.HOME) }
     var editingProfileId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -126,6 +133,17 @@ fun SettingsScreen(
         forward = isForward
         com.feishin.mobile.core.common.VLog.d("SettingsNav", "route=$route -> $target forward=$forward")
         route = target
+    }
+    LaunchedEffect(openAboutRequest) {
+        if (openAboutRequest > 0) go(SettingsRoute.ABOUT, isForward = true)
+    }
+    val latestOnAboutVisibleChanged by rememberUpdatedState(onAboutVisibleChanged)
+    DisposableEffect(route) {
+        val isAbout = route == SettingsRoute.ABOUT
+        latestOnAboutVisibleChanged(isAbout)
+        onDispose {
+            if (isAbout) latestOnAboutVisibleChanged(false)
+        }
     }
     val topBar = com.feishin.mobile.ui.LocalTopBarController.current
     LaunchedEffect(route) {
@@ -239,8 +257,8 @@ fun SettingsScreen(
             SettingsRoute.STORAGE -> SubScreen("Storage", onBack = { go(SettingsRoute.HOME) }) {
                 StorageScreen(vm, onOpenDownloads, onOpenLibraryDownloads)
             }
-            SettingsRoute.ABOUT -> SubScreen("About", onBack = { go(SettingsRoute.HOME) }) {
-                AboutScreen()
+            SettingsRoute.ABOUT -> SubScreen("About", onBack = { go(SettingsRoute.HOME, isForward = false) }) {
+                AboutScreen(vm)
             }
         }
     }
@@ -372,6 +390,13 @@ private fun SettingsHome(
     val settings by vm.store.flow.collectAsStateWithLifecycle(initialValue = null)
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val online by vm.isOnline.collectAsStateWithLifecycle()
+    val updateState by vm.updateState.collectAsStateWithLifecycle()
+    val aboutBadge = updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall
+    val aboutSummary = when (val u = updateState) {
+        is UpdateUiState.Available -> "Update ${u.update.versionName} available"
+        is UpdateUiState.ReadyToInstall -> "${u.update.versionName} ready to install"
+        else -> "Vusic ${BuildConfig.VERSION_NAME}"
+    }
     val s = settings
     val serverSummary = remember(profiles, s?.deviceFilesStandalone) {
         when {
@@ -446,12 +471,24 @@ private fun SettingsHome(
                 summary = "Downloads, song cache and image cache",
                 onClick = { onOpen(SettingsRoute.STORAGE) },
             )
-            SettingsHomeCard(
-                icon = Icons.Default.Info,
-                title = "About",
-                summary = "Vusic ${BuildConfig.VERSION_NAME}",
-                onClick = { onOpen(SettingsRoute.ABOUT) },
-            )
+            Box(Modifier.fillMaxWidth()) {
+                SettingsHomeCard(
+                    icon = Icons.Default.Info,
+                    title = "About",
+                    summary = aboutSummary,
+                    onClick = { onOpen(SettingsRoute.ABOUT) },
+                )
+                if (aboutBadge) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 36.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(VusicColors.Accent),
+                    )
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Text(
                 "Vusic ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
@@ -1558,12 +1595,48 @@ private fun StorageScreen(
 // ---------- About ----------
 
 @Composable
-private fun AboutScreen() {
+private fun AboutScreen(vm: SettingsViewModel) {
+    val updateState by vm.updateState.collectAsStateWithLifecycle()
+    val settings by vm.store.flow.collectAsStateWithLifecycle(initialValue = null)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshInstallPermission()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     SettingsSection("APP")
     SettingsCard {
         InfoRow("Vusic", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
         InfoRow("Protocol", "Subsonic / OpenSubsonic API")
     }
+    UpdateCard(
+        state = updateState,
+        autoCheckUpdates = settings?.autoCheckUpdates ?: true,
+        autoDownloadUpdatesWifi = settings?.autoDownloadUpdatesWifi ?: false,
+        lastUpdateCheckMs = settings?.lastUpdateCheckMs ?: 0L,
+        onCheckNow = vm::checkForUpdates,
+        onDownload = vm::downloadUpdate,
+        onCancelDownload = vm::cancelDownload,
+        onInstall = { file ->
+            when (val result = vm.installUpdate(file)) {
+                is ApkInstaller.InstallResult.NeedsPermission ->
+                    vm.openInstallPermissionSettings(context)
+                is ApkInstaller.InstallResult.Failed ->
+                    vm.uiMessenger.show(result.reason)
+                else -> Unit
+            }
+        },
+        onOpenInstallPermission = { vm.openInstallPermissionSettings(context) },
+        onSetAutoCheckUpdates = vm::setAutoCheckUpdates,
+        onSetAutoDownloadWifi = vm::setAutoDownloadWifi,
+    )
     SettingsSection("OPEN SOURCE")
     SettingsCard {
         InfoRow("Kotlin, Compose, Media3", "Apache 2.0")

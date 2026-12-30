@@ -31,6 +31,10 @@ import com.feishin.mobile.data.settings.BackgroundStyle
 import com.feishin.mobile.data.settings.LayoutMode
 import com.feishin.mobile.data.settings.SettingsStore
 import com.feishin.mobile.data.settings.ThemeMode
+import com.feishin.mobile.data.update.ApkInstaller
+import com.feishin.mobile.data.update.AppUpdateRepository
+import com.feishin.mobile.data.update.AvailableUpdate
+import com.feishin.mobile.data.update.UpdateUiState
 import com.feishin.mobile.domain.model.BackendCapabilities
 import com.feishin.mobile.domain.model.BackendType
 import com.feishin.mobile.domain.model.ProfileCredentials
@@ -125,6 +129,8 @@ class SettingsViewModel private constructor(
     profileAuthStateStore: ProfileAuthStateStore? = null,
     driveTrackDao: DriveTrackDao? = null,
     driveAuthCoordinator: DriveAuthCoordinator? = null,
+    private val appUpdateRepository: AppUpdateRepository? = null,
+    private val apkInstaller: ApkInstaller? = null,
 ) : ViewModel() {
 
     val downloads: DownloadRepository? = deps?.downloads
@@ -160,6 +166,8 @@ class SettingsViewModel private constructor(
         profileAuthStateStore: ProfileAuthStateStore,
         driveTrackDao: DriveTrackDao,
         driveAuthCoordinator: DriveAuthCoordinator,
+        appUpdateRepository: AppUpdateRepository,
+        apkInstaller: ApkInstaller,
         scanCoordinator: ScanCoordinator? = null,
         libraryRefresh: com.feishin.mobile.data.cache.LibraryRefresh? = null,
         messenger: com.feishin.mobile.ui.components.UiMessenger? = null,
@@ -188,6 +196,8 @@ class SettingsViewModel private constructor(
         profileAuthStateStore = profileAuthStateStore,
         driveTrackDao = driveTrackDao,
         driveAuthCoordinator = driveAuthCoordinator,
+        appUpdateRepository = appUpdateRepository,
+        apkInstaller = apkInstaller,
     )
 
     internal constructor(
@@ -813,4 +823,52 @@ class SettingsViewModel private constructor(
     }
 
     val appVersion: String = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+
+    val updateState: StateFlow<UpdateUiState> =
+        appUpdateRepository?.state ?: MutableStateFlow(UpdateUiState.Idle)
+
+    fun checkForUpdates() = viewModelScope.launch {
+        appUpdateRepository?.checkForUpdates(manual = true, allowBackgroundNotify = false)
+    }
+
+    fun downloadUpdate(update: AvailableUpdate) {
+        appUpdateRepository?.startDownload(update)
+    }
+
+    fun cancelDownload() {
+        appUpdateRepository?.cancelDownload()
+    }
+
+    fun installUpdate(apkFile: File): ApkInstaller.InstallResult? =
+        appUpdateRepository?.installUpdate(apkFile)
+
+    fun refreshInstallPermission() {
+        appUpdateRepository?.refreshInstallPermission()
+    }
+
+    fun openInstallPermissionSettings(activityOrContext: Context? = null) {
+        val target = activityOrContext ?: context ?: return
+        val installer = apkInstaller
+        if (installer != null) {
+            installer.openUnknownSourcesSettings(target)
+        } else {
+            runCatching {
+                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = android.net.Uri.parse("package:${target.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                target.startActivity(intent)
+            }
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch {
+        val repo = appUpdateRepository
+        if (repo != null) repo.setAutoCheckEnabled(enabled) else store.setAutoCheckUpdates(enabled)
+    }
+
+    fun setAutoDownloadWifi(enabled: Boolean) = viewModelScope.launch {
+        val repo = appUpdateRepository
+        if (repo != null) repo.setAutoDownloadWifiEnabled(enabled) else store.setAutoDownloadUpdatesWifi(enabled)
+    }
 }
