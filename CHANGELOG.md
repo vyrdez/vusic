@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0
+
+### Fixed
+- **Reliability, Cross-Server Polish & Playback Quality (Phase 12.6)**:
+  - **Drive Audio Duration Parsing & Self-Healing Backfill (`P12.6-A`, `af361df`)**: Added Drive ID3v2 oversized-header, Ogg Opus/Vorbis tail granule, and oversized MP4 `moov` duration parsing, self-healing re-index (`durationSec > 0`), and ExoPlayer `STATE_READY` duration backfill.
+  - **Cross-Server Search Deduplication (`P12.6-B`, `4939b57`)**: Hardened cross-server search deduplication with fuzzy-merge for `0:00` / ±5 s / blank or `"Unknown Album"`, variant marker preservation, and metadata enrichment.
+  - **Disabled Profile Isolation & Cross-Backend Fallback (`P12.6-C`, `dfa19ac`)**: Blocked disabled-profile bare Subsonic XML requests in `ProfileAuthInterceptor`, restricted `resolveBackend` to enabled profiles, added cross-backend album/artist fallback with optional nav hints, and hardened `artistInfo` error handling.
+  - **Live Lyrics Provider Ladder Enforcement (`P12.6-D`, `30c02f5`)**: Enforced live lyrics provider ladder/disabled checks in `LyricsRepository` (`lyricsLadderChangedAtMs`, `encodeDefaults = true`), preserved custom `CACHE` lyrics, and purged disabled providers immediately on toggle OFF.
+  - **Unified Network Quality Policy & Prefetch Matching (`P12.6-E`, `aecb452`)**: Unified `PlayerService`/`PlayerManager` on `QualityPolicy.forNetwork`, classified metered Wi-Fi hotspots as `MOBILE`, enforced quality matching in `PrefetchManager` (treating Drive raw-only as matched), fixed `BitrateChoiceRow` raw/bitrate trap, and added Drive original-file footnote.
+  - **Library Downloads Pull-to-Refresh Scoping (`P12.6-F`, `76cead4`)**: Excluded `LibraryTab.DOWNLOADS` from `LibraryPullToRefresh`, scoped remote PTR state via `key(tab)` + `animateToHidden()`, and added `LibraryDownloadsTabTest`.
+  - **Check-for-Updates Animation Rework (`a4b0836`)**: Simplified `UpdateCard` transitions to calm fade-only crossfades, steady `CircularProgressIndicator`, standard M3 ripple, and zero bounce/overshoot.
+  - **Version Bump & Release Docs (`P12.6-G`)**: Bumped app version to `1.6.0 (27)` and updated `CHANGELOG.md`.
+  - **Verification**: `1261` unit tests across `160` suites (0 failures, 0 errors, 0 skipped), `assembleDebug` & `assembleDebugAndroidTest` green (proving `LibraryDownloadsTabTest`, `AboutUpdatesCardTest`, and `UpdateMiniBannerTest` compile for `1.6.0 (27)`), `0` lint errors (`150` warnings, `2` info), and signed R8 release APKs verified via `apksigner` (`CN=Vusic`): `app-arm64-v8a-release.apk` (`17,674,479` bytes) and `app-x86_64-release.apk` (`17,673,585` bytes). On-device `feishin_test` instrumentation/walkthrough was skipped because `Sdk\emulator` and `system-images` are missing on this host with 0 connected devices.
+
 ## 1.5.5
 
 ### Added
