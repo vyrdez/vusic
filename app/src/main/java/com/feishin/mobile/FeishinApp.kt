@@ -12,6 +12,7 @@ import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.feishin.mobile.data.download.DownloadNotifications
+import com.feishin.mobile.data.update.UpdateNotifications
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -80,6 +81,8 @@ class FeishinApp : Application(), ImageLoaderFactory, Configuration.Provider {
             }
             // Download progress channel.
             runCatching { DownloadNotifications.ensureChannel(this) }
+            // App update notifications channel.
+            runCatching { UpdateNotifications.ensureChannel(this) }
         }
         // Warm the network stack off the main thread: DynamicTrustManager init
         // reads the system CA store and sslContext() runs TLS init, both disk
