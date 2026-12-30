@@ -18,6 +18,7 @@ import kotlin.math.abs
  */
 object FederatedDeduplicator {
     const val BITRATE_SIMILARITY_KBPS = 16
+    const val DURATION_TOLERANCE_SEC = 5
 
     val LOSSLESS_SUFFIXES: Set<String> = setOf(
         "flac",
@@ -30,8 +31,10 @@ object FederatedDeduplicator {
         "ape",
     )
 
+    private const val VARIANT_MARKERS =
+        """acoustic|live|instrumental|remix|tv[\s-]*size|short\s*ver|piano|orchestral|cover"""
     private val BRACKETED_NOISE = Regex(
-        """\s*[\(\[](?:[^\)\]]*\b)?(?:remaster(?:ed)?|deluxe|explicit|clean|bonus\s+track|feat\.?\b)[^\)\]]*[\)\]]""",
+        """\s*[\(\[](?![^\)\]]*\b(?:$VARIANT_MARKERS)\b)(?:[^\)\]]*\b)?(?:remaster(?:ed)?|deluxe|explicit|clean|bonus\s+track|feat\.?\b)[^\)\]]*[\)\]]""",
     )
     private val TRAILING_FEAT = Regex("""\s+\bfeat\.?\s+.*$""")
     private val BARE_EDITION_NOISE = Regex(
@@ -89,12 +92,42 @@ object FederatedDeduplicator {
         profilePriorities: Map<String, Int> = emptyMap(),
     ): List<Track> {
         if (tracks.size <= 1) return tracks
-        val groups = LinkedHashMap<String, MutableList<Track>>(tracks.size)
+        val primaryGroups = LinkedHashMap<String, MutableList<IndexedTrack>>(tracks.size)
         for (track in tracks) {
-            groups.getOrPut(trackKey(track)) { mutableListOf() }.add(track)
+            val indexed = IndexedTrack(
+                track = track,
+                artistNorm = normalizeText(track.artist),
+                albumNorm = normalizeText(track.album),
+                titleNorm = normalizeText(track.title),
+            )
+            val durBucket = (track.durationSec + 1) / 2
+            val key = "${indexed.artistNorm}|${indexed.albumNorm}|${indexed.titleNorm}|$durBucket"
+            primaryGroups.getOrPut(key) { mutableListOf() }.add(indexed)
         }
-        return groups.values.map { candidates ->
-            if (candidates.size == 1) candidates[0]
+        val mergedGroups = ArrayList<MutableList<IndexedTrack>>(primaryGroups.size)
+        val clustersByArtistTitle = HashMap<String, MutableList<MutableList<IndexedTrack>>>(primaryGroups.size)
+        for (group in primaryGroups.values) {
+            val rep = group[0]
+            val existingClusters = if (rep.titleNorm.isNotEmpty()) {
+                clustersByArtistTitle[rep.artistTitleKey]
+            } else {
+                null
+            }
+            val target = existingClusters?.firstOrNull { cluster ->
+                group.all { g -> cluster.all { c -> canFuzzyMerge(g, c) } }
+            }
+            if (target != null) {
+                target.addAll(group)
+            } else {
+                val newCluster = ArrayList(group)
+                mergedGroups.add(newCluster)
+                if (rep.titleNorm.isNotEmpty()) {
+                    clustersByArtistTitle.getOrPut(rep.artistTitleKey) { mutableListOf() }.add(newCluster)
+                }
+            }
+        }
+        return mergedGroups.map { candidates ->
+            if (candidates.size == 1) candidates[0].track
             else pickBestTrack(candidates, profilePriorities)
         }
     }
@@ -115,24 +148,88 @@ object FederatedDeduplicator {
         }
     }
 
+    private class IndexedTrack(
+        val track: Track,
+        val artistNorm: String,
+        val albumNorm: String,
+        val titleNorm: String,
+    ) {
+        val artistTitleKey: String get() = "$artistNorm|$titleNorm"
+        val isUnknownAlbum: Boolean get() = isUnknownOrBlankAlbumNorm(albumNorm)
+    }
+
+    private fun isUnknownOrBlankAlbumNorm(albumNorm: String): Boolean =
+        albumNorm.isEmpty() || albumNorm == "unknown album"
+
+    private fun canFuzzyMerge(a: IndexedTrack, b: IndexedTrack): Boolean {
+        val albumMatches = a.albumNorm == b.albumNorm || a.isUnknownAlbum || b.isUnknownAlbum
+        if (!albumMatches) return false
+        val durA = a.track.durationSec
+        val durB = b.track.durationSec
+        return durA <= 0 || durB <= 0 || abs(durA - durB) <= DURATION_TOLERANCE_SEC
+    }
+
     private fun pickBestTrack(
-        candidates: List<Track>,
+        candidates: List<IndexedTrack>,
         profilePriorities: Map<String, Int>,
     ): Track {
-        val lossless = candidates.filter { isLossless(it.suffix) }
-        val topTier: List<Track> = when {
+        val lossless = candidates.filter { isLossless(it.track.suffix) }
+        val topTier: List<IndexedTrack> = when {
             lossless.isNotEmpty() -> lossless
             else -> {
-                val knownLossy = candidates.filter { (it.bitRate ?: 0) > 0 }
+                val knownLossy = candidates.filter { (it.track.bitRate ?: 0) > 0 }
                 if (knownLossy.isNotEmpty()) {
-                    val maxBr = knownLossy.maxOf { it.bitRate ?: 0 }
-                    knownLossy.filter { maxBr - (it.bitRate ?: 0) <= BITRATE_SIMILARITY_KBPS }
+                    val maxBr = knownLossy.maxOf { it.track.bitRate ?: 0 }
+                    knownLossy.filter { maxBr - (it.track.bitRate ?: 0) <= BITRATE_SIMILARITY_KBPS }
                 } else {
                     candidates
                 }
             }
         }
-        return topTier.minWith(trackTieBreakComparator(profilePriorities))
+        val tieBreak = trackTieBreakComparator(profilePriorities)
+        val winner = topTier.minWith { a, b -> tieBreak.compare(a.track, b.track) }
+        return enrichTrack(winner, candidates, tieBreak)
+    }
+
+    private fun enrichTrack(
+        winner: IndexedTrack,
+        candidates: List<IndexedTrack>,
+        tieBreak: Comparator<Track>,
+    ): Track {
+        var durationSec = winner.track.durationSec
+        var album = winner.track.album
+        var albumUnknown = winner.isUnknownAlbum
+        var coverArt = winner.track.coverArt
+        if (durationSec > 0 && !albumUnknown && !coverArt.isNullOrBlank()) {
+            return winner.track
+        }
+        val orderedLosers = candidates
+            .filter { it !== winner }
+            .sortedWith { a, b -> tieBreak.compare(a.track, b.track) }
+        for (candidate in orderedLosers) {
+            if (durationSec <= 0 && candidate.track.durationSec > 0) {
+                durationSec = candidate.track.durationSec
+            }
+            if (albumUnknown && !candidate.isUnknownAlbum) {
+                album = candidate.track.album
+                albumUnknown = false
+            }
+            if (coverArt.isNullOrBlank() && !candidate.track.coverArt.isNullOrBlank()) {
+                coverArt = candidate.track.coverArt
+            }
+            if (durationSec > 0 && !albumUnknown && !coverArt.isNullOrBlank()) {
+                break
+            }
+        }
+        return if (durationSec == winner.track.durationSec && album == winner.track.album && coverArt == winner.track.coverArt) {
+            winner.track
+        } else {
+            winner.track.copy(
+                durationSec = durationSec,
+                album = album,
+                coverArt = coverArt,
+            )
+        }
     }
 
     private fun pickBestAlbum(
