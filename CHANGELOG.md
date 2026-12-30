@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.5
+
+### Added
+- **In-App GitHub Releases Updater (Phase 12.5)**:
+  - **Update Checker & Semantic Version Logic (`P12.5-A`)**: Added GitHub Releases API checker against `vyrdez/vusic` with semantic version comparison, ABI-matched APK selection, `.sha256` digest parsing, and offline/rate-limit handling.
+  - **Download, SHA-256 Verification & FileProvider Install (`P12.5-B`)**: Added background APK download with progress tracking, mandatory `.sha256` integrity verification, and Android `FileProvider` install handoff.
+  - **Update State, Preferences & Auto-Check (`P12.5-C`)**: Added toggleable `Auto-check for updates` and opt-in `Auto-download on Wi-Fi` preferences with snooze/skip-version state and lifecycle-safe `StateFlow` management.
+  - **Mini Notification Banner & Settings UI (`P12.5-D`..`E`)**: Added an animated mini update notification banner (with dismiss, download/install progress, and retry states) and an **Updates** section in Settings with manual `"Check for updates"` and toggle controls.
+  - **Version Bump & Release Docs (`P12.5-F`)**: Bumped app version to `1.5.5 (26)` and updated `README.md` and `CHANGELOG.md`.
+  - **Verification**: `1224` unit tests across `155` suites (0 failures, 0 errors, 0 skipped), `15/15` Compose UI tests (`AboutUpdatesCardTest` 8/8, `UpdateMiniBannerTest` 7/7), live `feishin_test` Settings -> About GitHub Releases check + toggle walkthrough (`0` logcat secret leaks), `0` lint errors, and signed R8 `arm64-v8a` / `x86_64` release APKs verified.
+
 ## 1.5.4
 
 ### Added

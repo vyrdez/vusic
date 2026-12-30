@@ -54,8 +54,9 @@ replayed with their original timestamps when you reconnect.
 It also ships an Android Auto service (Home, Library, Favorites, Downloads
 tabs, voice search, transport + shuffle/repeat/seek), a compact and large home
 screen widget with transport controls that survive the app process being killed,
-an app-wide artwork-tinted Material 3 Dynamic Theme V2, configurable background styles (Default, Gradient, Blur) for the mini player, player and queue, and System/Dark/Light themes with live
-switching.
+an app-wide artwork-tinted Material 3 Dynamic Theme V2, configurable background styles (Default, Gradient, Blur) for the mini player, player and queue, System/Dark/Light themes with live
+switching, and an in-app GitHub Releases updater with a mini notification banner,
+toggleable auto-check, and opt-in auto-download on Wi-Fi.
 
 ### Lyrics & Privacy
 
