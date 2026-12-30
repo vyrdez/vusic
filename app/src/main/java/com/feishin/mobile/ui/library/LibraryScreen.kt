@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -70,9 +71,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -1296,6 +1300,8 @@ internal fun PlaylistsContent(
     }
 }
 
+internal const val LIBRARY_PTR_INDICATOR_TAG = "library_ptr_indicator"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryPullToRefresh(
@@ -1303,12 +1309,16 @@ private fun LibraryPullToRefresh(
     tab: LibraryTab,
     content: @Composable () -> Unit,
 ) {
+    if (tab == LibraryTab.DOWNLOADS) {
+        content()
+        return
+    }
     val albums by vm.albums.collectAsStateWithLifecycle()
     val artists by vm.artists.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val favs by vm.favs.collectAsStateWithLifecycle()
     val songs by vm.songs.collectAsStateWithLifecycle()
-    val refreshing = when (tab) {
+    val tabRefreshing = when (tab) {
         LibraryTab.ALBUMS -> albums is UiState.Loading
         LibraryTab.ARTISTS -> artists is UiState.Loading
         LibraryTab.SONGS -> songs is UiState.Loading
@@ -1320,29 +1330,70 @@ private fun LibraryPullToRefresh(
     // signal. It is the same small pull indicator, never a full-screen spinner.
     val networkRefreshing by vm.refreshing.collectAsStateWithLifecycle()
     val failed by vm.refreshFailed.collectAsStateWithLifecycle()
-    PullToRefreshBox(
-        isRefreshing = refreshing || networkRefreshing,
+    LibraryPullToRefreshContent(
+        tab = tab,
+        isRefreshing = tabRefreshing || networkRefreshing,
+        refreshFailed = failed,
         onRefresh = { vm.refresh() },
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            content()
-            // At most one small line, and it takes itself away: a failed
-            // refresh keeps the old list on screen.
-            AnimatedVisibility(
-                visible = failed,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
-            ) {
-                Text(
-                    "Couldn't refresh",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        content = content,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LibraryPullToRefreshContent(
+    tab: LibraryTab,
+    isRefreshing: Boolean,
+    refreshFailed: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (tab == LibraryTab.DOWNLOADS) {
+        content()
+        return
+    }
+    key(tab) {
+        val state = rememberPullToRefreshState()
+        LaunchedEffect(isRefreshing) {
+            if (!isRefreshing) {
+                state.animateToHidden()
+            }
+        }
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            state = state,
+            modifier = modifier.fillMaxSize(),
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = state,
+                    isRefreshing = isRefreshing,
                     modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .align(Alignment.TopCenter)
+                        .testTag(LIBRARY_PTR_INDICATOR_TAG),
                 )
+            },
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                content()
+                // At most one small line, and it takes itself away: a failed
+                // refresh keeps the old list on screen.
+                AnimatedVisibility(
+                    visible = refreshFailed,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                ) {
+                    Text(
+                        "Couldn't refresh",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
     }
