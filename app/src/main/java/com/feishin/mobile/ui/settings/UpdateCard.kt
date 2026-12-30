@@ -4,25 +4,18 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +43,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,13 +64,11 @@ import com.feishin.mobile.core.common.RowLayout
 import com.feishin.mobile.data.update.AvailableUpdate
 import com.feishin.mobile.data.update.UpdateUiState
 import com.feishin.mobile.ui.theme.Motion
-import com.feishin.mobile.ui.theme.Motion.pressScale
 import com.feishin.mobile.ui.theme.VusicColors
 import com.feishin.mobile.ui.theme.VusicControlDefaults
 import com.feishin.mobile.ui.theme.VusicSpacing
 import java.io.File
 import java.util.Locale
-import kotlinx.coroutines.isActive
 
 private const val MAX_RELEASE_NOTES_CHARS = 1_500
 
@@ -107,59 +97,12 @@ fun UpdateCard(
     val openUrl: (String) -> Unit = onOpenUrl ?: { url -> runCatching { uriHandler.openUri(url) } }
     val reduceMotion = Motion.durationScale == 0f
 
-    val isChecking = state is UpdateUiState.Checking
-    val isReady = state is UpdateUiState.ReadyToInstall
     val activeUpdate: AvailableUpdate? = when (state) {
         is UpdateUiState.Available -> state.update
         is UpdateUiState.ReadyToInstall -> state.update
         else -> null
     }
     var notesExpanded by rememberSaveable(activeUpdate?.versionName) { mutableStateOf(false) }
-
-    val spinRotation = remember { Animatable(0f) }
-    LaunchedEffect(isChecking, reduceMotion) {
-        if (reduceMotion) {
-            spinRotation.snapTo(0f)
-        } else if (isChecking) {
-            while (isActive) {
-                val remaining = 360f - (spinRotation.value % 360f)
-                val duration = ((remaining / 360f) * 900f).toInt().coerceAtLeast(1)
-                spinRotation.animateTo(
-                    targetValue = spinRotation.value + remaining,
-                    animationSpec = tween(durationMillis = duration, easing = LinearEasing),
-                )
-                spinRotation.snapTo(0f)
-            }
-        } else {
-            val mod = spinRotation.value % 360f
-            if (mod > 0.5f) {
-                val duration = (((360f - mod) / 360f) * 420f).toInt().coerceAtLeast(80)
-                spinRotation.animateTo(
-                    targetValue = 360f,
-                    animationSpec = tween(durationMillis = duration, easing = Motion.EaseOutQuint),
-                )
-            }
-            spinRotation.snapTo(0f)
-        }
-    }
-
-    val checkmarkScale = remember { Animatable(1f) }
-    LaunchedEffect(isReady, reduceMotion) {
-        if (!isReady) {
-            checkmarkScale.snapTo(1f)
-        } else if (reduceMotion) {
-            checkmarkScale.snapTo(1f)
-        } else {
-            checkmarkScale.snapTo(0.85f)
-            checkmarkScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-            )
-        }
-    }
 
     val showExpandable = state is UpdateUiState.Downloading ||
         state is UpdateUiState.Verifying ||
@@ -194,10 +137,8 @@ fun UpdateCard(
                         if (reduceMotion) {
                             EnterTransition.None togetherWith ExitTransition.None
                         } else {
-                            (fadeIn(tween(Motion.scaled(Motion.Fast))) +
-                                scaleIn(tween(Motion.scaled(Motion.Fast)), initialScale = 0.96f)) togetherWith
-                                (fadeOut(tween(Motion.scaled(110))) +
-                                    scaleOut(tween(Motion.scaled(110)), targetScale = 0.96f))
+                            fadeIn(tween(Motion.scaled(Motion.Fast))) togetherWith
+                                fadeOut(tween(Motion.scaled(110)))
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -210,13 +151,7 @@ fun UpdateCard(
                                     imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = null,
                                     tint = VusicColors.Accent,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .graphicsLayer {
-                                            val s = checkmarkScale.value
-                                            scaleX = s
-                                            scaleY = s
-                                        },
+                                    modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
                             }
@@ -254,7 +189,6 @@ fun UpdateCard(
                 UpdateActionPill(
                     state = state,
                     reduceMotion = reduceMotion,
-                    spinRotation = spinRotation,
                     onCheckNow = onCheckNow,
                     onDownload = onDownload,
                     onCancelDownload = onCancelDownload,
@@ -419,7 +353,6 @@ fun UpdateCard(
 private fun UpdateActionPill(
     state: UpdateUiState,
     reduceMotion: Boolean,
-    spinRotation: Animatable<Float, *>,
     onCheckNow: () -> Unit,
     onDownload: (AvailableUpdate) -> Unit,
     onCancelDownload: () -> Unit,
@@ -508,7 +441,6 @@ private fun UpdateActionPill(
     }
 
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
 
     val containerColor = if (actionSpec.filled) VusicColors.Accent else Color.Transparent
     val contentColor = when {
@@ -525,7 +457,6 @@ private fun UpdateActionPill(
         border = border,
         modifier = Modifier
             .heightIn(min = 36.dp)
-            .pressScale(pressed = pressed && actionSpec.enabled, targetScale = 0.97f)
             .clip(RoundedCornerShape(18.dp))
             .clickable(
                 interactionSource = interaction,
@@ -545,24 +476,32 @@ private fun UpdateActionPill(
                     if (reduceMotion) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
-                        (fadeIn(tween(Motion.scaled(Motion.Fast))) +
-                            scaleIn(tween(Motion.scaled(Motion.Fast)), initialScale = 0.96f)) togetherWith
-                            (fadeOut(tween(Motion.scaled(110))) +
-                                scaleOut(tween(Motion.scaled(110)), targetScale = 0.96f))
+                        fadeIn(tween(Motion.scaled(Motion.Fast))) togetherWith
+                            fadeOut(tween(Motion.scaled(110)))
                     }
                 },
                 label = "update-cta",
             ) { key ->
                 if (key == "checking") {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Checking for updates",
-                        tint = VusicColors.SecondaryText,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .graphicsLayer { rotationZ = spinRotation.value }
-                            .semantics { contentDescription = "Checking for updates" },
-                    )
+                    val indicatorModifier = Modifier
+                        .size(16.dp)
+                        .semantics { contentDescription = "Checking for updates" }
+                    if (reduceMotion) {
+                        CircularProgressIndicator(
+                            progress = { 0.75f },
+                            modifier = indicatorModifier,
+                            color = VusicColors.SecondaryText,
+                            trackColor = Color.Transparent,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = indicatorModifier,
+                            color = VusicColors.SecondaryText,
+                            trackColor = Color.Transparent,
+                            strokeWidth = 2.dp,
+                        )
+                    }
                 } else {
                     Text(
                         text = actionSpec.label.orEmpty(),
