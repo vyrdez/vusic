@@ -1,5 +1,5 @@
+import Image from "next/image";
 import { Check, Lock } from "lucide-react";
-import { DeviceFrame } from "@/components/DeviceFrame";
 import { LYRICS_PROVIDERS, RADIO_QUOTAS } from "@/data/vusic";
 
 const AUDIO_SPECS = [
@@ -48,33 +48,14 @@ export function FeatureShowcase() {
           </div>
 
           <div className="min-w-0 lg:col-span-7">
-            <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.06em] text-[#787d87] sm:hidden">
-              Swipe →
-            </p>
-            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-3 sm:items-center sm:gap-5 sm:overflow-visible sm:px-0">
-              <DeviceFrame
-                src="/screens/theme-settings.png"
-                alt="Vusic Appearance and Layout settings screen"
-                width={282}
-                height={612}
-                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:mt-6 sm:w-auto sm:max-w-none"
-                caption="Layout controls"
-              />
-              <DeviceFrame
-                src="/screens/theme-indigo-player.png"
-                alt="Vusic Now Playing screen tinted indigo from album artwork"
-                width={282}
-                height={612}
-                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:w-auto sm:max-w-none"
-                caption="Blur theme"
-              />
-              <DeviceFrame
-                src="/screens/theme-light-home.png"
-                alt="Vusic Home screen in Light theme with artwork tinting"
-                width={315}
-                height={702}
-                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:mt-6 sm:w-auto sm:max-w-none"
-                caption="Light home"
+            <div className="overflow-hidden rounded-[24px] border border-white/[0.08] bg-[#0b0a0d]">
+              <Image
+                src="/gallery/dynamic-themes.png"
+                alt="Vusic Appearance settings, Now Playing Blur theme, and Light Home screen"
+                width={1400}
+                height={850}
+                sizes="(max-width: 1024px) 100vw, 58vw"
+                className="block h-auto w-full"
               />
             </div>
           </div>
@@ -83,25 +64,14 @@ export function FeatureShowcase() {
         {/* Chapter 2 — Synced Lyrics */}
         <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
           <div className="order-2 min-w-0 lg:order-1 lg:col-span-6">
-            <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.06em] text-[#787d87] sm:hidden">
-              Swipe →
-            </p>
-            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-2 sm:items-center sm:gap-6 sm:overflow-visible sm:px-0">
-              <DeviceFrame
-                src="/screens/lyrics-sources.png"
-                alt="Vusic Lyrics sources drag-to-reorder screen showing nine providers"
-                width={290}
-                height={572}
-                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:w-auto sm:max-w-none"
-                caption="9-provider priority"
-              />
-              <DeviceFrame
-                src="/screens/lyrics-fullscreen.png"
-                alt="Vusic full-screen synced lyrics view with distance opacity falloff"
-                width={452}
-                height={910}
-                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:mt-8 sm:w-auto sm:max-w-none"
-                caption="Synced reader"
+            <div className="mx-auto max-w-[560px] overflow-hidden rounded-[24px] border border-white/[0.08] bg-[#0b0a0d]">
+              <Image
+                src="/gallery/lyrics.png"
+                alt="Vusic nine-provider Lyrics sources list and full-screen synced lyrics view"
+                width={960}
+                height={1020}
+                sizes="(max-width: 1024px) 100vw, 560px"
+                className="block h-auto w-full"
               />
             </div>
           </div>
@@ -121,7 +91,6 @@ export function FeatureShowcase() {
               Japanese, Korean, and Chinese.
             </p>
 
-            {/* Compact provider name strip instead of repeating screenshot descriptions */}
             <div className="mt-6 flex flex-wrap gap-2">
               {LYRICS_PROVIDERS.map((p) => (
                 <span
@@ -229,25 +198,14 @@ export function FeatureShowcase() {
           </div>
 
           <div className="min-w-0 lg:col-span-6">
-            <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.06em] text-[#787d87] sm:hidden">
-              Swipe →
-            </p>
-            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-2 sm:items-center sm:gap-6 sm:overflow-visible sm:px-0">
-              <DeviceFrame
-                src="/screens/now-playing-emerald.png"
-                alt="Vusic emerald Now Playing screen"
-                width={298}
-                height={634}
-                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:w-auto sm:max-w-none"
-                caption="Instant playback"
-              />
-              <DeviceFrame
-                src="/screens/cached-library.png"
-                alt="Vusic Cached collection showing offline ready tracks"
-                width={332}
-                height={720}
-                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:mt-8 sm:w-auto sm:max-w-none"
-                caption="Cached collection"
+            <div className="mx-auto max-w-[560px] overflow-hidden rounded-[24px] border border-white/[0.12] bg-[#f1f1f1] shadow-[0_30px_70px_-24px_rgba(0,0,0,0.85)]">
+              <Image
+                src="/gallery/auto-cache.png"
+                alt="Vusic Now Playing emerald theme and Cached offline songs collection"
+                width={930}
+                height={880}
+                sizes="(max-width: 1024px) 100vw, 560px"
+                className="block h-auto w-full"
               />
             </div>
           </div>
@@ -256,14 +214,16 @@ export function FeatureShowcase() {
         {/* Chapter 5 — Beyond the Phone */}
         <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
           <div className="order-2 flex justify-center lg:order-1 lg:col-span-5">
-            <DeviceFrame
-              src="/screens/add-server.png"
-              alt="Vusic Add server screen with Navidrome, OpenSubsonic, Jellyfin, and Google Drive options"
-              width={396}
-              height={848}
-              className="w-full max-w-[290px]"
-              caption="Per-profile TLS & credentials"
-            />
+            <div className="w-full max-w-[380px] overflow-hidden rounded-[24px] border border-white/[0.12] bg-[#f8f8f8] shadow-[0_30px_70px_-24px_rgba(0,0,0,0.85)]">
+              <Image
+                src="/gallery/multiple-backends.png"
+                alt="Vusic Add server screen showing Navidrome, OpenSubsonic, Jellyfin, and Google Drive"
+                width={630}
+                height={1040}
+                sizes="(max-width: 1024px) 100vw, 380px"
+                className="block h-auto w-full"
+              />
+            </div>
           </div>
 
           <div className="order-1 min-w-0 lg:order-2 lg:col-span-7">
