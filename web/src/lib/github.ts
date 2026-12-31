@@ -1,4 +1,9 @@
-import { FALLBACK_RELEASES, type ReleaseAsset, type VusicRelease } from "@/data/vusic";
+import {
+  FALLBACK_RELEASES,
+  FRIENDLY_RELEASE_NOTES,
+  type ReleaseAsset,
+  type VusicRelease,
+} from "@/data/vusic";
 
 interface GitHubAsset {
   name: string;
@@ -29,6 +34,25 @@ function toAsset(asset: GitHubAsset | undefined): ReleaseAsset | undefined {
   };
 }
 
+const SKIP_DEV_LINE =
+  /^(verification|version bump|checksums|assets|build)\b|unit tests|lint errors|apksigner|assembleRelease|assembleDebug|proguard|MIGRATION_|sha-?256.*table/i;
+
+function sanitizeBullet(raw: string): string | null {
+  if (SKIP_DEV_LINE.test(raw)) return null;
+  const cleaned = raw
+    .replace(/\*\*/g, "")
+    .replace(/`/g, "")
+    .replace(/\s*\(Phase\s+[\d.]+\)/gi, "")
+    .replace(/\s*\(P\d+(?:\.\d+)?-[A-Z0-9.,\s`]+\)/gi, "")
+    .replace(/\s*\b[0-9a-f]{7,40}\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s*:\s*$/, "")
+    .trim();
+
+  if (!cleaned || cleaned.length < 12) return null;
+  return cleaned;
+}
+
 function parseHighlights(body: string | null): VusicRelease["highlights"] {
   if (!body || !body.trim()) return [];
   const groups: VusicRelease["highlights"] = [];
@@ -44,7 +68,11 @@ function parseHighlights(body: string | null): VusicRelease["highlights"] {
 
   for (const rawLine of body.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (!line) continue;
+    if (!line || line.startsWith("|")) continue;
+    if (/^#{1,4}\s+(checksums|assets)/i.test(line)) {
+      flush();
+      break;
+    }
     if (/^#{1,4}\s+added/i.test(line)) {
       flush();
       currentGroup = "Added";
@@ -61,22 +89,13 @@ function parseHighlights(body: string | null): VusicRelease["highlights"] {
       continue;
     }
     if (/^[-*]\s+/.test(line)) {
-      const clean = line
-        .replace(/^[-*]\s+/, "")
-        .replace(/\*\*/g, "")
-        .replace(/`/g, "")
-        .trim();
-      if (clean && items.length < 8) {
+      const clean = sanitizeBullet(line.replace(/^[-*]\s+/, "").trim());
+      if (clean && items.length < 6) {
         items.push(clean);
       }
     }
   }
   flush();
-
-  if (groups.length === 0) {
-    const fallback = FALLBACK_RELEASES.find((r) => body.includes(r.tagName.replace(/^v/, "")));
-    if (fallback) return fallback.highlights;
-  }
   return groups;
 }
 
@@ -85,8 +104,9 @@ function mapRelease(release: GitHubRelease, index: number): VusicRelease {
   const arm64Sha = toAsset(release.assets.find((a) => a.name.endsWith("arm64-v8a.apk.sha256")));
   const x86Apk = toAsset(release.assets.find((a) => a.name.endsWith("x86_64.apk")));
   const x86Sha = toAsset(release.assets.find((a) => a.name.endsWith("x86_64.apk.sha256")));
-  const parsed = parseHighlights(release.body);
   const bundled = FALLBACK_RELEASES.find((r) => r.tagName === release.tag_name);
+  const friendly = FRIENDLY_RELEASE_NOTES[release.tag_name];
+  const highlights = friendly ?? parseHighlights(release.body);
 
   return {
     tagName: release.tag_name,
@@ -98,7 +118,10 @@ function mapRelease(release: GitHubRelease, index: number): VusicRelease {
     arm64Sha: arm64Sha ?? bundled?.arm64Sha,
     x86Apk: x86Apk ?? bundled?.x86Apk,
     x86Sha: x86Sha ?? bundled?.x86Sha,
-    highlights: parsed.length > 0 ? parsed : bundled?.highlights ?? [],
+    highlights:
+      highlights.length > 0
+        ? highlights
+        : [{ group: "Notes", items: ["Bug fixes and general improvements."] }],
   };
 }
 

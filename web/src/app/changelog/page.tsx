@@ -7,8 +7,14 @@ import { formatBytes, formatReleaseDate } from "@/lib/utils";
 export const metadata: Metadata = {
   title: "Changelog",
   description:
-    "Live release history for Vusic Android releases including direct APK downloads, SHA-256 checksums, and release highlights.",
+    "Easy-to-read release notes and direct APK downloads for every Vusic Android update.",
   alternates: { canonical: "/changelog" },
+};
+
+const GROUP_LABELS: Record<"Added" | "Fixed" | "Notes", string> = {
+  Added: "New",
+  Fixed: "Improved & fixed",
+  Notes: "Summary",
 };
 
 export const revalidate = 3600;
@@ -25,17 +31,17 @@ export default async function ChangelogPage() {
         <h1 className="mt-2 text-[clamp(2rem,4vw,3rem)] font-bold tracking-[-0.03em] text-[#f5f5f7]">
           Changelog
         </h1>
-        <p className="mt-3 text-[17px] leading-relaxed text-[#a8aeb6]">
-          Synced hourly from{" "}
+        <p className="mt-3 text-[16px] leading-relaxed text-[#a8aeb6] sm:text-[17px]">
+          What&apos;s new in each release. Full technical notes live on{" "}
           <a
             href={RELEASES_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="text-[#f5f5f7] underline decoration-white/30 underline-offset-2"
           >
-            vyrdez/vusic releases
+            GitHub
           </a>
-          . Every release includes signed APKs and SHA-256 verification files.
+          .
         </p>
       </header>
 
@@ -86,7 +92,7 @@ export default async function ChangelogPage() {
                 {release.highlights.map((group) => (
                   <div key={group.group}>
                     <h2 className="font-mono text-[12px] font-semibold uppercase tracking-[0.06em] text-[#9aa0a6]">
-                      {group.group}
+                      {GROUP_LABELS[group.group]}
                     </h2>
                     <ul className="mt-2.5 space-y-2 text-[15px] leading-relaxed text-[#cfd3d9]">
                       {group.items.map((item) => (
