@@ -13,8 +13,8 @@ const AUDIO_SPECS = [
 
 export function FeatureShowcase() {
   return (
-    <section id="features" className="py-20 sm:py-28">
-      <div className="mx-auto max-w-7xl space-y-24 px-4 sm:px-6 lg:space-y-32 lg:px-8">
+    <section id="features" className="py-16 sm:py-24 lg:py-28">
+      <div className="mx-auto max-w-7xl space-y-16 px-4 sm:space-y-24 sm:px-6 lg:space-y-32 lg:px-8">
         {/* Chapter 1 — Dynamic Themes */}
         <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
           <div className="min-w-0 lg:col-span-5">
@@ -28,8 +28,8 @@ export function FeatureShowcase() {
               Color pulled straight from your album art.
             </h2>
             <p className="mt-4 text-[16px] leading-[1.6] text-[#a7abb4]">
-              Material 3 Dynamic Theme V2 extracted in the background with WCAG AA contrast in both
-              Dark and Light modes.
+              Material 3 colors extracted from artwork, with WCAG AA contrast in Dark and Light
+              modes.
             </p>
             <ul className="mt-5 space-y-2.5 text-[15px] text-[#cfd3d9]">
               <li className="flex items-start gap-2.5">
@@ -49,15 +49,15 @@ export function FeatureShowcase() {
 
           <div className="min-w-0 lg:col-span-7">
             <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.06em] text-[#787d87] sm:hidden">
-              Swipe to compare screens →
+              Swipe →
             </p>
-            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:items-center sm:gap-5 sm:overflow-visible sm:px-0">
+            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-3 sm:items-center sm:gap-5 sm:overflow-visible sm:px-0">
               <DeviceFrame
                 src="/screens/theme-settings.png"
                 alt="Vusic Appearance and Layout settings screen"
                 width={282}
                 height={612}
-                className="w-[70vw] max-w-[250px] shrink-0 snap-center sm:mt-6 sm:w-auto sm:max-w-none"
+                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:mt-6 sm:w-auto sm:max-w-none"
                 caption="Layout controls"
               />
               <DeviceFrame
@@ -65,16 +65,16 @@ export function FeatureShowcase() {
                 alt="Vusic Now Playing screen tinted indigo from album artwork"
                 width={282}
                 height={612}
-                className="w-[70vw] max-w-[250px] shrink-0 snap-center sm:w-auto sm:max-w-none"
-                caption="Blur dynamic theme"
+                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:w-auto sm:max-w-none"
+                caption="Blur theme"
               />
               <DeviceFrame
                 src="/screens/theme-light-home.png"
                 alt="Vusic Home screen in Light theme with artwork tinting"
                 width={315}
                 height={702}
-                className="w-[70vw] max-w-[250px] shrink-0 snap-center sm:mt-6 sm:w-auto sm:max-w-none"
-                caption="Light home tint"
+                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:mt-6 sm:w-auto sm:max-w-none"
+                caption="Light home"
               />
             </div>
           </div>
@@ -84,15 +84,15 @@ export function FeatureShowcase() {
         <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
           <div className="order-2 min-w-0 lg:order-1 lg:col-span-6">
             <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.06em] text-[#787d87] sm:hidden">
-              Swipe to compare screens →
+              Swipe →
             </p>
-            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:items-center sm:gap-6 sm:overflow-visible sm:px-0">
+            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-2 sm:items-center sm:gap-6 sm:overflow-visible sm:px-0">
               <DeviceFrame
                 src="/screens/lyrics-sources.png"
                 alt="Vusic Lyrics sources drag-to-reorder screen showing nine providers"
                 width={290}
                 height={572}
-                className="w-[70vw] max-w-[260px] shrink-0 snap-center sm:w-auto sm:max-w-none"
+                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:w-auto sm:max-w-none"
                 caption="9-provider priority"
               />
               <DeviceFrame
@@ -100,8 +100,8 @@ export function FeatureShowcase() {
                 alt="Vusic full-screen synced lyrics view with distance opacity falloff"
                 width={452}
                 height={910}
-                className="w-[70vw] max-w-[260px] shrink-0 snap-center sm:mt-8 sm:w-auto sm:max-w-none"
-                caption="Line-synced reader"
+                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:mt-8 sm:w-auto sm:max-w-none"
+                caption="Synced reader"
               />
             </div>
           </div>
@@ -157,8 +157,7 @@ export function FeatureShowcase() {
                 Tap once. A balanced queue builds itself.
               </h2>
               <p className="mt-4 text-[15px] leading-[1.6] text-[#a7abb4]">
-                Four-tier quota mixing with anti-clumping artist spacing across every backend and
-                offline libraries.
+                Balanced four-tier mix across every backend and offline library.
               </p>
             </div>
 
@@ -192,7 +191,6 @@ export function FeatureShowcase() {
                       />
                       {q.label}
                     </p>
-                    <p className="mt-0.5 text-[12px] text-[#8d929c]">{q.note}</p>
                   </div>
                 ))}
               </div>
@@ -232,15 +230,15 @@ export function FeatureShowcase() {
 
           <div className="min-w-0 lg:col-span-6">
             <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.06em] text-[#787d87] sm:hidden">
-              Swipe to compare screens →
+              Swipe →
             </p>
-            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:items-center sm:gap-6 sm:overflow-visible sm:px-0">
+            <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-2 sm:items-center sm:gap-6 sm:overflow-visible sm:px-0">
               <DeviceFrame
                 src="/screens/now-playing-emerald.png"
-                alt="Vusic emerald dynamic theme Now Playing screen"
+                alt="Vusic emerald Now Playing screen"
                 width={298}
                 height={634}
-                className="w-[70vw] max-w-[260px] shrink-0 snap-center sm:w-auto sm:max-w-none"
+                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:w-auto sm:max-w-none"
                 caption="Instant playback"
               />
               <DeviceFrame
@@ -248,7 +246,7 @@ export function FeatureShowcase() {
                 alt="Vusic Cached collection showing offline ready tracks"
                 width={332}
                 height={720}
-                className="w-[70vw] max-w-[260px] shrink-0 snap-center sm:mt-8 sm:w-auto sm:max-w-none"
+                className="w-[74vw] max-w-[248px] shrink-0 snap-center sm:mt-8 sm:w-auto sm:max-w-none"
                 caption="Cached collection"
               />
             </div>

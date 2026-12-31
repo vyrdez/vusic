@@ -15,17 +15,17 @@ export function CodeBlock({
   label?: string;
 }) {
   return (
-    <div className="my-4 overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0c0c10]">
+    <div className="my-4 max-w-full overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0c0c10]">
       {label ? (
-        <div className="flex items-center justify-between border-b border-white/[0.07] bg-white/[0.025] px-4 py-2">
-          <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#9aa0a6]">
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-white/[0.025] px-4 py-2">
+          <span className="truncate font-mono text-[11px] uppercase tracking-[0.06em] text-[#9aa0a6]">
             {label}
           </span>
           <CopyButton text={code} label="Copy" className="min-h-[30px] px-2.5 text-[11px]" />
         </div>
       ) : null}
-      <div className="flex items-start justify-between gap-3 p-4">
-        <pre className="overflow-x-auto font-mono text-[13px] leading-relaxed text-[#e5e7eb]">
+      <div className="flex min-w-0 items-start justify-between gap-3 p-4">
+        <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-[13px] leading-relaxed text-[#e5e7eb]">
           <code>{code}</code>
         </pre>
         {!label ? (
@@ -44,11 +44,11 @@ export function DocsShell({
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-16">
       {/* Mobile jump pills */}
       <nav
         aria-label="Documentation sections"
-        className="no-scrollbar -mx-4 mb-8 flex gap-2 overflow-x-auto px-4 pb-2 lg:hidden"
+        className="no-scrollbar -mx-4 mb-8 flex gap-2 overflow-x-auto scroll-px-4 px-4 pb-2 lg:hidden"
       >
         {sections.map((s) => (
           <a
@@ -80,9 +80,9 @@ export function DocsShell({
               ))}
             </nav>
             <div className="mt-8 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 text-[13px] text-[#9aa0a6]">
-              <p className="font-semibold text-[#f5f5f7]">Need privacy details?</p>
+              <p className="font-semibold text-[#f5f5f7]">Privacy &amp; OAuth</p>
               <p className="mt-1">
-                Review Google Drive OAuth scopes and data handling in our{" "}
+                Details in the{" "}
                 <Link
                   href="/privacy"
                   className="text-[#f5f5f7] underline decoration-white/30 underline-offset-2"
@@ -95,7 +95,7 @@ export function DocsShell({
           </div>
         </aside>
 
-        <article className="max-w-3xl lg:col-span-9">{children}</article>
+        <article className="min-w-0 max-w-3xl lg:col-span-9">{children}</article>
       </div>
     </div>
   );

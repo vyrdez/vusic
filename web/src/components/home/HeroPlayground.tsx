@@ -185,7 +185,7 @@ export function HeroPlayground({
 
   return (
     <section className="hero-stage border-b border-white/[0.08]">
-      <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 pb-16 pt-10 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:pb-24 lg:pt-14">
+      <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-8 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:pb-24 lg:pt-14">
         {/* Left editorial column */}
         <div className="min-w-0 lg:col-span-7">
           <p className="inline-flex items-center gap-2 whitespace-nowrap font-mono text-[12px] tracking-tight text-[#9b9fa8]">
@@ -208,14 +208,14 @@ export function HeroPlayground({
             Kotlin and Jetpack Compose.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-7 flex flex-wrap items-center gap-3">
             <a
               href={primaryHref}
-              className="pressable pressable-cta inline-flex min-h-[50px] items-center gap-2.5 whitespace-nowrap rounded-full bg-[#f4f4f6] px-6 text-[15px] font-semibold text-[#09090b]"
+              className="pressable pressable-cta inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-full bg-[#f4f4f6] px-5 text-[14px] font-semibold text-[#09090b] sm:min-h-[50px] sm:gap-2.5 sm:px-6 sm:text-[15px]"
             >
               <Download className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
               <span>Download {latestVersion} APK</span>
-              <span className="rounded-full bg-black/10 px-2 py-0.5 font-mono text-[12px] font-medium">
+              <span className="rounded-full bg-black/10 px-2 py-0.5 font-mono text-[11px] font-medium sm:text-[12px]">
                 {sizeLabel}
               </span>
             </a>
@@ -224,14 +224,14 @@ export function HeroPlayground({
               href="/docs"
               scroll={false}
               onClick={() => saveRouteScroll("/")}
-              className="pressable pressable-ghost inline-flex min-h-[50px] items-center whitespace-nowrap rounded-full border border-white/[0.16] px-6 text-[15px] font-medium text-[#f4f4f6]"
+              className="pressable pressable-ghost inline-flex min-h-[48px] items-center whitespace-nowrap rounded-full border border-white/[0.16] px-5 text-[14px] font-medium text-[#f4f4f6] sm:min-h-[50px] sm:px-6 sm:text-[15px]"
             >
               Setup guide
             </Link>
           </div>
 
-          <p className="mt-4 text-[13px] text-[#8d929c]">
-            No ads. No telemetry. No developer backend.{" "}
+          <p className="mt-3.5 text-[13px] text-[#8d929c]">
+            No ads, telemetry, or backend.{" "}
             <Link
               href="/privacy"
               scroll={false}
@@ -243,15 +243,10 @@ export function HeroPlayground({
           </p>
 
           {/* Spacious 2x2 Track Option Pills with pure CSS-measured gliding highlight */}
-          <div className="mt-10 border-t border-white/[0.09] pt-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-[13px] font-medium text-[#c9cdd4]">
-                Preview Dynamic Theme V2
-              </p>
-              <p className="font-mono text-[12px] text-[#9b9fa8]">
-                {activeTrack.theme.label}
-              </p>
-            </div>
+          <div className="mt-8 border-t border-white/[0.09] pt-5 sm:mt-10 sm:pt-6">
+            <p className="text-[13px] font-medium text-[#c9cdd4]">
+              Dynamic theme
+            </p>
 
             <div className="track-grid-wrap mt-3.5">
               <div
@@ -333,7 +328,7 @@ export function HeroPlayground({
         {/* Right: FIXED-HEIGHT 1-to-1 Vusic NowPlayingScreen replica */}
         <div ref={phoneRef} className="flex flex-col items-center lg:col-span-5">
           <div
-            className="phone-shell relative w-full max-w-[348px] rounded-[42px] border border-white/[0.14] bg-[#0a0a0c] p-[8px]"
+            className="phone-shell relative w-full max-w-[330px] rounded-[42px] border border-white/[0.14] bg-[#0a0a0c] p-[8px] sm:max-w-[348px]"
             style={{
               boxShadow:
                 "0 36px 80px -28px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255,255,255,0.12)",
@@ -756,8 +751,8 @@ export function HeroPlayground({
             </div>
           </div>
 
-          <p className="mt-4 text-center text-[12px] text-[#787d87]">
-            Simulated playback preview — no audio plays
+          <p className="mt-3.5 text-center text-[12px] text-[#787d87]">
+            Preview · no audio
           </p>
         </div>
       </div>

@@ -220,10 +220,10 @@ export const LYRICS_PROVIDERS = [
 ] as const;
 
 export const RADIO_QUOTAS = [
-  { label: "Seed artist", pct: 25, color: "#9BA9FF", note: "Evenly spaced" },
-  { label: "Similar artists", pct: 40, color: "#7CE8B9", note: "Server & local similarity" },
-  { label: "Genre & era", pct: 25, color: "#F6B48F", note: "±10 year window" },
-  { label: "Discovery", pct: 10, color: "#7DD3FC", note: "Anti-clumping randoms" },
+  { label: "Seed artist", pct: 25, color: "#9BA9FF" },
+  { label: "Similar artists", pct: 40, color: "#7CE8B9" },
+  { label: "Genre & era", pct: 25, color: "#F6B48F" },
+  { label: "Discovery", pct: 10, color: "#7DD3FC" },
 ] as const;
 
 export const ANDROID_PERMISSIONS = [

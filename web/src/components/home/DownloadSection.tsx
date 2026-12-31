@@ -27,9 +27,9 @@ export function DownloadSection({ release }: DownloadSectionProps) {
       : `shasum -a 256 ./${apkName}`;
 
   return (
-    <section id="download" className="border-t border-white/[0.08] py-20 sm:py-28">
+    <section id="download" className="border-t border-white/[0.08] py-16 sm:py-24 lg:py-28">
       <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-        <div className="rounded-[28px] border border-white/[0.12] bg-[#111114] p-6 sm:p-10 lg:p-12">
+        <div className="rounded-[24px] border border-white/[0.12] bg-[#111114] p-5 sm:rounded-[28px] sm:p-10 lg:p-12">
           <div>
             <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[12px] text-[#9b9fa8]">
               <span className="text-[#f4f4f6]">Latest release · {release.tagName}</span>
@@ -43,8 +43,7 @@ export function DownloadSection({ release }: DownloadSectionProps) {
               Download Vusic for Android.
             </h2>
             <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-[#a7abb4]">
-              Signed APK releases published directly from GitHub. Requires Android 8.0 (API 26) or
-              newer. Use{" "}
+              Android 8.0+. Use{" "}
               <code className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[13px] text-[#f4f4f6]">
                 arm64-v8a
               </code>{" "}
@@ -52,7 +51,7 @@ export function DownloadSection({ release }: DownloadSectionProps) {
               <code className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[13px] text-[#f4f4f6]">
                 x86_64
               </code>{" "}
-              on emulators only.
+              on emulators.
             </p>
           </div>
 
@@ -60,12 +59,12 @@ export function DownloadSection({ release }: DownloadSectionProps) {
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <a
               href={arm64?.url ?? RELEASES_URL}
-              className="pressable pressable-cta inline-flex min-h-[52px] items-center gap-2.5 rounded-full bg-[#f4f4f6] px-6 text-[15px] font-semibold text-[#09090b]"
+              className="pressable pressable-cta inline-flex min-h-[48px] max-w-full items-center gap-2 rounded-full bg-[#f4f4f6] px-5 text-[14px] font-semibold text-[#09090b] sm:min-h-[52px] sm:gap-2.5 sm:px-6 sm:text-[15px]"
             >
               <Download className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-              <span className="break-all sm:break-normal">{apkName}</span>
+              <span className="truncate">{apkName}</span>
               {arm64 ? (
-                <span className="shrink-0 rounded-full bg-black/10 px-2 py-0.5 font-mono text-[12px]">
+                <span className="shrink-0 rounded-full bg-black/10 px-2 py-0.5 font-mono text-[11px] sm:text-[12px]">
                   {formatBytes(arm64.size)}
                 </span>
               ) : null}

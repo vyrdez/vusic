@@ -34,8 +34,7 @@ export function Footer({ latestVersion }: FooterProps) {
               </span>
             </Link>
             <p className="mt-4 max-w-sm text-[14px] leading-relaxed text-[#9aa0a6]">
-              Personal open-source Android music player for Navidrome, OpenSubsonic, Jellyfin,
-              read-only Google Drive folders, and local device files.
+              Open-source Android music player for your servers, Google Drive, and local files.
             </p>
             <p className="mt-3 font-mono text-[12px] text-[#787e86]">
               Package ID: {PACKAGE_ID} · GPL-3.0-only
@@ -108,9 +107,9 @@ export function Footer({ latestVersion }: FooterProps) {
               </ul>
             </div>
 
-            <div>
+            <div className="col-span-2 sm:col-span-1">
               <h2 className="text-[13px] font-semibold tracking-wide text-[#f5f5f7]">Support</h2>
-              <ul className="mt-3.5 space-y-2.5 text-[14px] text-[#9aa0a6]">
+              <ul className="mt-3.5 grid grid-cols-2 gap-x-8 gap-y-2.5 text-[14px] text-[#9aa0a6] sm:block sm:space-y-2.5">
                 <li>
                   <a
                     href={`mailto:${CONTACT_EMAIL}`}

@@ -90,13 +90,13 @@ export default async function ChangelogPage() {
                     </h2>
                     <ul className="mt-2.5 space-y-2 text-[15px] leading-relaxed text-[#cfd3d9]">
                       {group.items.map((item) => (
-                        <li key={item} className="flex items-start gap-2.5">
+                        <li key={item} className="flex min-w-0 items-start gap-2.5">
                           <span
                             className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full"
                             style={{ backgroundColor: "var(--accent)" }}
                             aria-hidden="true"
                           />
-                          <span>{item}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{item}</span>
                         </li>
                       ))}
                     </ul>

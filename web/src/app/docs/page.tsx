@@ -37,9 +37,8 @@ export default async function DocsPage() {
         <h1 className="mt-2 text-[clamp(2rem,4vw,3rem)] font-bold tracking-[-0.03em] text-[#f5f5f7]">
           Set up Vusic in minutes.
         </h1>
-        <p className="mt-3 text-[17px] leading-relaxed text-[#a8aeb6]">
-          Everything you need to verify a release, connect self-hosted servers or Google Drive,
-          and build Vusic from source.
+        <p className="mt-3 text-[16px] leading-relaxed text-[#a8aeb6] sm:text-[17px]">
+          Verify releases, connect servers or Google Drive, or build from source.
         </p>
       </header>
 
@@ -102,9 +101,8 @@ export default async function DocsPage() {
             <li>Credentials are encrypted on device with Android Keystore AES-256 (<code className="font-mono text-[#e5e7eb]">EncryptedSharedPreferences</code>).</li>
           </ol>
           <p className="mt-3 text-[14px] text-[#9aa0a6]">
-            Tip: Add a second profile to enable two-stage automatic failover (switches from #1 to
-            #2 after a 30 s circuit-breaker cooldown when a server is unreachable or returns
-            401/403/5xx).
+            Tip: Add a second profile for automatic failover if the first is unreachable (30 s
+            cooldown).
           </p>
         </section>
 
@@ -137,7 +135,7 @@ export default async function DocsPage() {
           </p>
           <ul className="mt-4 list-disc space-y-2 pl-5">
             <li>Multi-account support lets you pick which Google account to link each time.</li>
-            <li>HTTP Range metadata parsing reads embedded ID3/MP4 tags (including 64-bit M4A tail <code className="font-mono text-[#e5e7eb]">moov</code> atoms), embedded cover art (&lt;= 2 MB), and embedded lyrics without downloading entire files during scanning.</li>
+            <li>HTTP Range parsing reads tags, cover art (&lt;= 2 MB), and embedded lyrics without downloading full files.</li>
             <li>Local radio, cross-server playlists, and offline caching work directly with Drive tracks.</li>
             <li>Vusic never creates, modifies, shares, or deletes files in your Google Drive.</li>
           </ul>

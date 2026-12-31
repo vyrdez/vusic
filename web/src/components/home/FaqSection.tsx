@@ -67,7 +67,7 @@ export function FaqSection() {
                 </button>
                 <div id={panelId} data-open={isOpen} className="disclosure-body">
                   <div className="disclosure-inner">
-                    <p className="pb-5 pr-8 text-[15px] leading-[1.68] text-[#a8aeb6]">
+                    <p className="pb-5 pr-2 text-[15px] leading-[1.65] text-[#a8aeb6] sm:pr-8">
                       {item.answer}
                     </p>
                   </div>
