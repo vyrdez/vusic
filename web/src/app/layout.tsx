@@ -4,7 +4,6 @@ import { DynamicThemeProvider } from "@/components/DynamicThemeProvider";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
 import { PageTransition } from "@/components/PageTransition";
-import { SmoothScroll } from "@/components/SmoothScroll";
 import { SITE_URL } from "@/data/vusic";
 import { getLatestRelease } from "@/lib/github";
 import "./globals.css";
@@ -96,7 +95,6 @@ export default async function RootLayout({
     >
       <body className="min-h-dvh bg-[#09090b] text-[#f4f4f6] antialiased">
         <DynamicThemeProvider>
-          <SmoothScroll />
           <a href="#main-content" className="skip-link">
             Skip to content
           </a>

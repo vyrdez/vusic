@@ -1,6 +1,5 @@
 import Image from "next/image";
 import Link from "next/link";
-import { FooterColophon } from "@/components/FooterColophon";
 import {
   CONTACT_EMAIL,
   ISSUES_URL,
@@ -154,12 +153,7 @@ export function Footer({ latestVersion }: FooterProps) {
           </div>
         </div>
 
-      </div>
-
-      <FooterColophon />
-
-      <div className="mx-auto max-w-7xl px-4 pb-10 pt-6 sm:px-6 lg:px-8">
-        <div className="border-t border-white/[0.08] pt-6 text-[13px] leading-relaxed text-[#787e86]">
+        <div className="mt-12 border-t border-white/[0.08] pt-6 text-[13px] leading-relaxed text-[#787e86]">
           <p>
             Vusic is an independent, unofficial open-source project by vyrdez. It is not affiliated
             with, endorsed by, or supported by Google LLC, Google Drive, Navidrome, Subsonic,
