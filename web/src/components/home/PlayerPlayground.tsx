@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
@@ -22,15 +21,7 @@ import {
 } from "lucide-react";
 import { useDynamicTheme } from "@/components/DynamicThemeProvider";
 import { SHOWCASE_TRACKS } from "@/data/tracks";
-import { RELEASES_URL } from "@/data/vusic";
-import { saveRouteScroll } from "@/lib/scrollMemory";
-import { cn, formatBytes, formatTime } from "@/lib/utils";
-
-interface HeroPlaygroundProps {
-  latestVersion: string;
-  downloadUrl?: string;
-  apkSizeBytes?: number;
-}
+import { cn, formatTime } from "@/lib/utils";
 
 interface HighlightRect {
   x: number;
@@ -40,11 +31,7 @@ interface HighlightRect {
   ready: boolean;
 }
 
-export function HeroPlayground({
-  latestVersion,
-  downloadUrl,
-  apkSizeBytes,
-}: HeroPlaygroundProps) {
+export function PlayerPlayground() {
   const {
     activeTrack,
     setActiveTrackId,
@@ -86,7 +73,6 @@ export function HeroPlayground({
   const cardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   function handleSelectTrack(track: (typeof SHOWCASE_TRACKS)[number]) {
-    // Drive highlight overlay imperatively at 0ms so it glides immediately on click
     const el = cardRefs.current[track.id];
     const hlEl = highlightRef.current;
     if (el && hlEl) {
@@ -102,11 +88,17 @@ export function HeroPlayground({
     setActiveTrackId(track.id);
   }
 
+  function handleCardMove(e: React.PointerEvent<HTMLButtonElement>) {
+    if (e.pointerType !== "mouse") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
+  }
+
   useEffect(() => {
     setMenuOpen(false);
   }, [activeTrack.id]);
 
-  // Measure active track card cleanly inside .track-grid for pure CSS GPU glide
   const measureHighlight = useCallback(() => {
     const el = cardRefs.current[activeTrack.id];
     if (!el) return;
@@ -173,8 +165,6 @@ export function HeroPlayground({
   const isSaved = Boolean(saved[activeTrack.id]);
   const isDownloaded = Boolean(downloaded[activeTrack.id]);
   const progressPct = Math.min(100, (elapsed / activeTrack.durationSec) * 100);
-  const primaryHref = downloadUrl ?? RELEASES_URL;
-  const sizeLabel = apkSizeBytes ? formatBytes(apkSizeBytes) : "16.8 MB";
 
   function handleShare() {
     const text = `${activeTrack.title} - ${activeTrack.artist}`;
@@ -184,154 +174,129 @@ export function HeroPlayground({
   }
 
   return (
-    <section className="hero-stage border-b border-white/[0.08]">
-      <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-8 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:pb-24 lg:pt-14">
-        {/* Left editorial column */}
+    <section
+      id="playground"
+      aria-labelledby="playground-heading"
+      className="hero-stage relative overflow-hidden border-b border-white/[0.08] bg-[#0a0a0d] py-16 sm:py-24 lg:py-28"
+    >
+      {/* Full-section ambient glow reacting to selected album artwork */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(52% 65% at 72% 52%, var(--player-accent-glow) 0%, transparent 72%)",
+          transition: "background 520ms var(--ease-out)",
+        }}
+      />
+
+      <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-12 lg:gap-14 lg:px-8">
+        {/* Left: Editorial headline + spotlight track selector grid */}
         <div className="min-w-0 lg:col-span-7">
-          <p className="inline-flex items-center gap-2 whitespace-nowrap font-mono text-[12px] tracking-tight text-[#9b9fa8]">
-            <span className="text-[#f4f4f6]">{latestVersion}</span>
-            <span aria-hidden="true">·</span>
-            <span>GPL-3.0</span>
-            <span aria-hidden="true">·</span>
-            <span>Android 8.0+</span>
+          <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#8d929c]">
+            Interactive preview
           </p>
-
-          <h1
-            className="mt-4 font-bold leading-[1.06] tracking-[-0.035em] text-[#f4f4f6]"
-            style={{ fontSize: "clamp(2.15rem, 1.35rem + 2.8vw, 3.85rem)" }}
+          <h2
+            id="playground-heading"
+            className="mt-3 font-display font-bold leading-[1.03] tracking-[-0.035em] text-[#f4f4f6]"
+            style={{ fontSize: "clamp(2rem, 1.35rem + 2.2vw, 3.15rem)" }}
           >
-            One native Android player for your own music.
-          </h1>
-
-          <p className="mt-5 max-w-xl text-[17px] leading-[1.6] text-[#a7abb4]">
-            Navidrome, OpenSubsonic, Jellyfin, Google Drive, and local files—built natively in
-            Kotlin and Jetpack Compose.
+            Try the player right here.
+          </h2>
+          <p className="mt-4 max-w-lg text-[16px] leading-[1.6] text-[#a7abb4]">
+            Switch tracks to pull live Material 3 tones across the player, glows, and action
+            buttons across this page.
           </p>
 
-          <div className="mt-7 flex flex-wrap items-center gap-3">
-            <a
-              href={primaryHref}
-              className="pressable pressable-cta inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-full bg-[#f4f4f6] px-5 text-[14px] font-semibold text-[#09090b] sm:min-h-[50px] sm:gap-2.5 sm:px-6 sm:text-[15px]"
+          <div className="track-grid-wrap mt-8">
+            <div
+              ref={gridRef}
+              role="group"
+              aria-label="Preview dynamic artwork theme"
+              className="track-grid"
             >
-              <Download className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-              <span>Download {latestVersion} APK</span>
-              <span className="rounded-full bg-black/10 px-2 py-0.5 font-mono text-[11px] font-medium sm:text-[12px]">
-                {sizeLabel}
-              </span>
-            </a>
+              {/* Single permanently-mounted gliding highlight overlay */}
+              <span
+                ref={highlightRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 top-0 z-10 rounded-2xl border-[1.5px]"
+                style={{
+                  width: `${highlight.w}px`,
+                  height: `${highlight.h}px`,
+                  transform: `translate3d(${highlight.x}px, ${highlight.y}px, 0)`,
+                  opacity: highlight.ready ? 1 : 0,
+                  borderColor: activeTrack.theme.accent,
+                  backgroundColor: activeTrack.theme.accentSoft,
+                  transition: animateHighlight
+                    ? "transform 220ms cubic-bezier(0.23, 1, 0.32, 1), width 220ms cubic-bezier(0.23, 1, 0.32, 1), height 220ms cubic-bezier(0.23, 1, 0.32, 1), border-color 240ms ease, background-color 240ms ease, opacity 140ms ease"
+                    : "none",
+                }}
+              />
 
-            <Link
-              href="/docs"
-              scroll={false}
-              onClick={() => saveRouteScroll("/")}
-              className="pressable pressable-ghost inline-flex min-h-[48px] items-center whitespace-nowrap rounded-full border border-white/[0.16] px-5 text-[14px] font-medium text-[#f4f4f6] sm:min-h-[50px] sm:px-6 sm:text-[15px]"
-            >
-              Setup guide
-            </Link>
-          </div>
-
-          <p className="mt-3.5 text-[13px] text-[#8d929c]">
-            No ads, telemetry, or backend.{" "}
-            <Link
-              href="/privacy"
-              scroll={false}
-              onClick={() => saveRouteScroll("/")}
-              className="text-[#c9cdd4] underline decoration-white/25 underline-offset-2 hover:text-[#f4f4f6]"
-            >
-              Privacy policy
-            </Link>
-          </p>
-
-          {/* Spacious 2x2 Track Option Pills with pure CSS-measured gliding highlight */}
-          <div className="mt-8 border-t border-white/[0.09] pt-5 sm:mt-10 sm:pt-6">
-            <p className="text-[13px] font-medium text-[#c9cdd4]">
-              Dynamic theme
-            </p>
-
-            <div className="track-grid-wrap mt-3.5">
-              <div
-                ref={gridRef}
-                role="group"
-                aria-label="Preview dynamic artwork theme"
-                className="track-grid"
-              >
-                {/* Single permanently-mounted gliding highlight overlay (zero layoutId wobble) */}
-                <span
-                  ref={highlightRef}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-0 top-0 z-10 rounded-2xl border-[1.5px]"
-                  style={{
-                    width: `${highlight.w}px`,
-                    height: `${highlight.h}px`,
-                    transform: `translate3d(${highlight.x}px, ${highlight.y}px, 0)`,
-                    opacity: highlight.ready ? 1 : 0,
-                    borderColor: activeTrack.theme.accent,
-                    backgroundColor: activeTrack.theme.accentSoft,
-                    transition: animateHighlight
-                      ? "transform 220ms cubic-bezier(0.23, 1, 0.32, 1), width 220ms cubic-bezier(0.23, 1, 0.32, 1), height 220ms cubic-bezier(0.23, 1, 0.32, 1), border-color 240ms ease, background-color 240ms ease, opacity 140ms ease"
-                      : "none",
-                  }}
-                />
-
-                {SHOWCASE_TRACKS.map((track) => {
-                  const selected = track.id === activeTrack.id;
-                  return (
-                    <button
-                      key={track.id}
-                      ref={(node) => {
-                        cardRefs.current[track.id] = node;
-                      }}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => handleSelectTrack(track)}
-                      className="pressable relative flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl border border-white/[0.09] bg-[#111114] px-4 py-3 text-left"
-                    >
-                      <Image
-                        src={track.coverSrc}
-                        alt=""
-                        width={48}
-                        height={48}
-                        className="relative z-20 h-12 w-12 shrink-0 rounded-xl border border-white/15 object-cover"
-                      />
-                      <span className="relative z-20 min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-semibold leading-snug text-[#f4f4f6]">
-                          {track.title}
-                        </span>
-                        <span className="mt-0.5 block truncate text-[12px] text-[#9b9fa8]">
-                          {track.artist} · {track.backend}
-                        </span>
+              {SHOWCASE_TRACKS.map((track) => {
+                const selected = track.id === activeTrack.id;
+                return (
+                  <button
+                    key={track.id}
+                    ref={(node) => {
+                      cardRefs.current[track.id] = node;
+                    }}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleSelectTrack(track)}
+                    onPointerMove={handleCardMove}
+                    className="spotlight-card pressable relative flex min-h-[76px] w-full items-center gap-3.5 rounded-2xl border border-white/[0.09] bg-[#111114]/90 px-4 py-3 text-left"
+                  >
+                    <Image
+                      src={track.coverSrc}
+                      alt=""
+                      width={48}
+                      height={48}
+                      className="relative z-20 h-12 w-12 shrink-0 rounded-xl border border-white/15 object-cover"
+                    />
+                    <span className="relative z-20 min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold leading-snug text-[#f4f4f6]">
+                        {track.title}
                       </span>
-                      <span className="relative z-20 flex h-6 w-6 shrink-0 items-center justify-center">
-                        <span
-                          aria-hidden={!selected}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-full"
-                          style={{
-                            backgroundColor: track.theme.accent,
-                            color: track.theme.accentOn,
-                            opacity: selected ? 1 : 0,
-                            transform: selected ? "scale(1)" : "scale(0.8)",
-                            transition:
-                              "opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), transform 220ms cubic-bezier(0.23, 1, 0.32, 1)",
-                          }}
-                        >
-                          <Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
-                        </span>
+                      <span className="mt-0.5 block truncate text-[12px] text-[#9b9fa8]">
+                        {track.artist} · {track.backend}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
+                    </span>
+                    <span className="relative z-20 flex h-6 w-6 shrink-0 items-center justify-center">
+                      <span
+                        aria-hidden={!selected}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full"
+                        style={{
+                          backgroundColor: track.theme.accent,
+                          color: track.theme.accentOn,
+                          opacity: selected ? 1 : 0,
+                          transform: selected ? "scale(1)" : "scale(0.8)",
+                          transition:
+                            "opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), transform 220ms cubic-bezier(0.23, 1, 0.32, 1)",
+                        }}
+                      >
+                        <Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
+
+          <p className="mt-5 font-mono text-[12px] text-[#8d929c]">
+            Tip: switch to the <span className="text-[#f4f4f6]">Lyrics</span> tab inside the
+            phone, tap any line to jump, or scrub the progress bar.
+          </p>
         </div>
 
-        {/* Right: FIXED-HEIGHT 1-to-1 Vusic NowPlayingScreen replica */}
+        {/* Right: Fixed-height 1-to-1 Vusic NowPlayingScreen replica */}
         <div ref={phoneRef} className="flex flex-col items-center lg:col-span-5">
           <div
-            className="phone-shell relative w-full max-w-[330px] rounded-[42px] border border-white/[0.14] bg-[#0a0a0c] p-[8px] sm:max-w-[348px]"
+            className="phone-shell relative w-full max-w-[330px] rounded-[42px] border border-white/[0.14] bg-[#0a0a0c] p-[8px] transition-shadow duration-500 sm:max-w-[348px]"
             style={{
               boxShadow:
-                "0 36px 80px -28px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255,255,255,0.12)",
+                "0 36px 90px -24px rgba(0, 0, 0, 0.92), 0 0 80px -26px var(--player-accent-glow), inset 0 1px 0 rgba(255,255,255,0.14)",
             }}
           >
             <div
@@ -357,7 +322,6 @@ export function HeroPlayground({
                         alt=""
                         fill
                         sizes="348px"
-                        priority={track.id === SHOWCASE_TRACKS[0].id}
                         className="scale-125 object-cover opacity-55 blur-[14px]"
                       />
                       <div
@@ -394,7 +358,7 @@ export function HeroPlayground({
                       setTab("song");
                       setMenuOpen(false);
                     }}
-                    className="pressable inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/85"
+                    className="pressable inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/85 hover:bg-white/10"
                   >
                     <ChevronDown className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -409,7 +373,8 @@ export function HeroPlayground({
                         className="pointer-events-none absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-full"
                         style={{
                           backgroundColor: "var(--player-accent)",
-                          transform: tab === "lyrics" ? "translate3d(100%, 0, 0)" : "translate3d(0, 0, 0)",
+                          transform:
+                            tab === "lyrics" ? "translate3d(100%, 0, 0)" : "translate3d(0, 0, 0)",
                           transition:
                             "transform 260ms cubic-bezier(0.23, 1, 0.32, 1), background-color 350ms ease",
                         }}
@@ -449,7 +414,7 @@ export function HeroPlayground({
                     aria-label="Track details"
                     aria-expanded={menuOpen}
                     onClick={() => setMenuOpen((o) => !o)}
-                    className="pressable inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/85"
+                    className="pressable inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/85 hover:bg-white/10"
                   >
                     {menuOpen ? (
                       <X className="h-4.5 w-4.5" aria-hidden="true" />
@@ -458,7 +423,6 @@ export function HeroPlayground({
                     )}
                   </button>
 
-                  {/* Popover using CSS transform/opacity for crisp origin-aware motion */}
                   <div
                     style={{
                       transformOrigin: "top right",
@@ -480,7 +444,7 @@ export function HeroPlayground({
                   </div>
                 </div>
 
-                {/* Dual-mounted fixed-height panels — zero unmount jank, 0px height delta */}
+                {/* Dual-mounted fixed-height panels */}
                 <div className="relative min-h-0 flex-1 overflow-hidden">
                   {/* Song Panel */}
                   <div
@@ -496,7 +460,6 @@ export function HeroPlayground({
                       willChange: "transform, opacity",
                     }}
                   >
-                    {/* All 4 album covers pre-mounted for instant zero-decode crossfade */}
                     <div className="relative aspect-square w-[86%] max-w-[260px] overflow-hidden rounded-[16px] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.7)]">
                       {SHOWCASE_TRACKS.map((track) => {
                         const isActive = track.id === activeTrack.id;
@@ -517,7 +480,6 @@ export function HeroPlayground({
                               alt={isActive ? track.coverAlt : ""}
                               fill
                               sizes="260px"
-                              priority
                               className="object-cover"
                             />
                           </div>
@@ -525,36 +487,33 @@ export function HeroPlayground({
                       })}
                     </div>
 
-                    {/* Centered Title Row */}
                     <div className="mt-4 flex w-full items-center">
                       <span className="h-9 w-9 shrink-0" aria-hidden="true" />
-                      <h2 className="min-w-0 flex-1 truncate text-center font-[family-name:var(--font-sans)] text-[20px] font-semibold tracking-[-0.02em] text-white">
+                      <h3 className="min-w-0 flex-1 truncate text-center font-[family-name:var(--font-sans)] text-[20px] font-semibold tracking-[-0.02em] text-white">
                         {activeTrack.title}
-                      </h2>
+                      </h3>
                       <button
                         type="button"
                         aria-label="Go to album details"
                         tabIndex={tab === "song" ? 0 : -1}
                         onClick={() => setMenuOpen((o) => !o)}
-                        className="pressable inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/70"
+                        className="pressable inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/70 hover:bg-white/10"
                       >
                         <ChevronRight className="h-5 w-5" aria-hidden="true" />
                       </button>
                     </div>
 
-                    {/* Centered Artist */}
                     <p className="-mt-0.5 truncate text-center text-[14px] text-white/70">
                       {activeTrack.artist}
                     </p>
 
-                    {/* Exact NpChipsRow: Favorite / Save / Share / Offline */}
                     <div className="no-scrollbar mt-4 flex w-full items-center justify-center gap-1.5 overflow-x-auto px-0.5 pb-1">
                       <button
                         type="button"
                         tabIndex={tab === "song" ? 0 : -1}
                         aria-pressed={isFavorite}
                         onClick={() => toggleFavorite(activeTrack.id)}
-                        className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium"
+                        className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium hover:bg-white/[0.22]"
                         style={{ color: isFavorite ? "#ff6b6b" : "#ffffff" }}
                       >
                         <Heart
@@ -569,7 +528,7 @@ export function HeroPlayground({
                         tabIndex={tab === "song" ? 0 : -1}
                         aria-pressed={isSaved}
                         onClick={() => toggleSaved(activeTrack.id)}
-                        className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white"
+                        className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white hover:bg-white/[0.22]"
                       >
                         <Save className="h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>{isSaved ? "Saved" : "Save"}</span>
@@ -579,7 +538,7 @@ export function HeroPlayground({
                         type="button"
                         tabIndex={tab === "song" ? 0 : -1}
                         onClick={handleShare}
-                        className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white"
+                        className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white hover:bg-white/[0.22]"
                       >
                         <Share2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>{shareCopied ? "Copied" : "Share"}</span>
@@ -590,7 +549,7 @@ export function HeroPlayground({
                         tabIndex={tab === "song" ? 0 : -1}
                         aria-pressed={isDownloaded}
                         onClick={() => toggleDownloaded(activeTrack.id)}
-                        className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white"
+                        className="pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[20px] bg-white/[0.14] px-2.5 py-[6px] text-[11px] font-medium text-white hover:bg-white/[0.22]"
                       >
                         {isDownloaded ? (
                           <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -602,7 +561,7 @@ export function HeroPlayground({
                     </div>
                   </div>
 
-                  {/* Lyrics Panel */}
+                  {/* Lyrics Panel with hover-brighten on inactive lines */}
                   <div
                     aria-hidden={tab !== "lyrics"}
                     className="lyrics-edge-fade absolute inset-0 overflow-hidden px-2"
@@ -637,9 +596,10 @@ export function HeroPlayground({
                           <button
                             key={`${activeTrack.id}-${line.time}`}
                             type="button"
+                            data-active={isActive}
                             tabIndex={tab === "lyrics" ? 0 : -1}
                             onClick={() => setElapsed(line.time)}
-                            className="flex min-h-[42px] w-full items-center justify-center text-center transition-opacity duration-200"
+                            className="lyr-demo-row flex min-h-[42px] w-full cursor-pointer items-center justify-center text-center"
                             style={{ opacity }}
                           >
                             <span
@@ -686,7 +646,7 @@ export function HeroPlayground({
                       aria-label="Shuffle"
                       aria-pressed={shuffleOn}
                       onClick={toggleShuffle}
-                      className="pressable inline-flex h-10 w-10 items-center justify-center rounded-full"
+                      className="pressable inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"
                       style={{
                         color: shuffleOn ? "var(--player-accent)" : "rgba(255,255,255,0.72)",
                       }}
@@ -697,7 +657,7 @@ export function HeroPlayground({
                       type="button"
                       aria-label="Previous track"
                       onClick={prevTrack}
-                      className="pressable inline-flex h-11 w-11 items-center justify-center rounded-full text-white"
+                      className="pressable inline-flex h-11 w-11 items-center justify-center rounded-full text-white hover:bg-white/10"
                     >
                       <SkipBack className="h-5.5 w-5.5 fill-current" />
                     </button>
@@ -705,7 +665,7 @@ export function HeroPlayground({
                       type="button"
                       aria-label={playing ? "Pause preview" : "Play preview"}
                       onClick={() => setPlaying((p) => !p)}
-                      className="pressable theme-surface inline-flex h-[58px] w-[58px] items-center justify-center rounded-full shadow-md"
+                      className="play-orb pressable inline-flex h-[58px] w-[58px] items-center justify-center rounded-full shadow-md"
                       style={{
                         backgroundColor: "var(--player-accent)",
                         color: "var(--player-accent-on)",
@@ -721,7 +681,7 @@ export function HeroPlayground({
                       type="button"
                       aria-label="Next track"
                       onClick={nextTrack}
-                      className="pressable inline-flex h-11 w-11 items-center justify-center rounded-full text-white"
+                      className="pressable inline-flex h-11 w-11 items-center justify-center rounded-full text-white hover:bg-white/10"
                     >
                       <SkipForward className="h-5.5 w-5.5 fill-current" />
                     </button>
@@ -730,7 +690,7 @@ export function HeroPlayground({
                       aria-label="Repeat"
                       aria-pressed={repeatOn}
                       onClick={toggleRepeat}
-                      className="pressable inline-flex h-10 w-10 items-center justify-center rounded-full"
+                      className="pressable inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"
                       style={{
                         color: repeatOn ? "var(--player-accent)" : "rgba(255,255,255,0.72)",
                       }}
@@ -740,7 +700,6 @@ export function HeroPlayground({
                   </div>
                 </div>
 
-                {/* Exact collapsed QueueSheet peek strip */}
                 <div className="mt-3 flex shrink-0 flex-col items-center pb-3 pt-2">
                   <span className="h-1 w-9 rounded-full bg-white/40" aria-hidden="true" />
                   <p className="mt-2 truncate text-center text-[11px] font-medium text-white/65">
@@ -752,7 +711,7 @@ export function HeroPlayground({
           </div>
 
           <p className="mt-3.5 text-center text-[12px] text-[#787d87]">
-            Preview · no audio
+            Preview · no audio plays
           </p>
         </div>
       </div>

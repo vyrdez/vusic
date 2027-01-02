@@ -14,8 +14,8 @@ export function BackendsStrip() {
             </p>
             <h2
               id="backends-heading"
-              className="mt-2 font-semibold tracking-[-0.03em] text-[#f4f4f6]"
-              style={{ fontSize: "clamp(1.55rem, 1.15rem + 1.4vw, 2.2rem)" }}
+              className="mt-2 font-display font-bold tracking-[-0.032em] text-[#f4f4f6]"
+              style={{ fontSize: "clamp(1.65rem, 1.2rem + 1.5vw, 2.4rem)" }}
             >
               Five backends, one library.
             </h2>
@@ -29,9 +29,9 @@ export function BackendsStrip() {
           {BACKENDS.map((backend, idx) => (
             <article
               key={backend.name}
-              className="flex min-w-0 flex-col py-6 sm:px-5 sm:first:pl-0 lg:px-6 lg:first:pl-0 lg:last:pr-0"
+              className="backend-cell flex min-w-0 flex-col px-2 py-6 sm:px-5 lg:px-6"
             >
-              <span className="font-mono text-[12px] text-[#787d87] tabular-nums">
+              <span className="backend-num font-mono text-[12px] text-[#787d87] tabular-nums">
                 {String(idx + 1).padStart(2, "0")}
               </span>
               <h3 className="mt-2 text-[17px] font-semibold text-[#f4f4f6]">{backend.name}</h3>
