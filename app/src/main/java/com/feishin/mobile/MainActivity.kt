@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var settingsStore: SettingsStore
     @Inject lateinit var updateRepository: AppUpdateRepository
     @Inject lateinit var apkInstaller: ApkInstaller
+    @Inject lateinit var driveIndexer: com.feishin.mobile.data.backend.DriveLibraryIndexer
 
     private var openAboutRequest by mutableIntStateOf(0)
 
@@ -61,6 +62,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             updateRepository.initialize()
             updateRepository.checkForUpdates(manual = false, allowBackgroundNotify = false)
+            runCatching { driveIndexer.repairMissingDurationsForAllEnabled() }
         }
         setContent {
             val main: MainViewModel = hiltViewModel()

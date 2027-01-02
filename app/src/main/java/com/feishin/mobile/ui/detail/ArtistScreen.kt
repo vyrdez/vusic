@@ -39,7 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.feishin.mobile.ui.components.VusicPullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -121,7 +121,7 @@ fun ArtistScreen(
             LaunchedEffect(a.id, a.name) { vm.loadExtras(a.name) }
             val refreshing by vm.refreshing.collectAsStateWithLifecycle()
             var topExpanded by remember(a.id) { mutableStateOf(false) }
-            PullToRefreshBox(isRefreshing = refreshing, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
+            VusicPullToRefreshBox(isRefreshing = refreshing, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
                 val listState = rememberSavableListState()
                 // Collapsing hero.
                 //

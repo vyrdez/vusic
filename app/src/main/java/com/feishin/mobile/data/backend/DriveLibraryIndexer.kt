@@ -88,6 +88,7 @@ class DriveLibraryIndexer internal constructor(
     private val cancellationRegistry: DriveScanCancellationRegistry,
     private val json: Json,
     private val isNetworkMetered: () -> Boolean,
+    private val trackDurationBackfill: com.feishin.mobile.data.cache.TrackDurationBackfill? = null,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
     private val jitterProvider: () -> Double = { Random.nextDouble(0.85, 1.15) },
@@ -104,6 +105,7 @@ class DriveLibraryIndexer internal constructor(
         settingsStore: SettingsStore,
         cancellationRegistry: DriveScanCancellationRegistry,
         json: Json,
+        trackDurationBackfill: com.feishin.mobile.data.cache.TrackDurationBackfill,
     ) : this(
         driveApiProvider = { profile -> backendFactory.driveApi(profile) },
         profileStore = profileStore,
@@ -114,10 +116,12 @@ class DriveLibraryIndexer internal constructor(
         cancellationRegistry = cancellationRegistry,
         json = json,
         isNetworkMetered = { checkActiveNetworkMetered(context) },
+        trackDurationBackfill = trackDurationBackfill,
     )
 
     private val scope = externalScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashGuard.handler)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeRepairJobs = ConcurrentHashMap<String, Job>()
     private val _scanStatuses = MutableStateFlow<Map<String, ScanStatus>>(emptyMap())
     val scanStatuses: StateFlow<Map<String, ScanStatus>> = _scanStatuses.asStateFlow()
 
@@ -249,10 +253,101 @@ class DriveLibraryIndexer internal constructor(
             activeJobs.remove(profileId)
         }
         cancelledJob?.cancel()
+        val cancelledRepair = activeRepairJobs.remove(profileId)
+        cancelledRepair?.cancel()
         _scanStatuses.update { map ->
             val prev = map[profileId] ?: return@update map
             if (!prev.scanning) map
             else map + (profileId to prev.copy(scanning = false))
+        }
+    }
+
+    /**
+     * Background self-heal run once per app start: repairs `drive_tracks` rows whose
+     * `durationSec <= 0` for every enabled Google Drive profile without triggering a full BFS scan.
+     */
+    suspend fun repairMissingDurationsForAllEnabled() {
+        val profiles = profileStore.activeProfiles.value.filter {
+            it.type == BackendType.GOOGLE_DRIVE && it.enabled
+        }
+        for (profile in profiles) {
+            if (!currentCoroutineContext().isActive) break
+            repairMissingDurations(profile.id)
+        }
+    }
+
+    /**
+     * Repairs `durationSec <= 0` rows for [profileId] using bounded Range reads.
+     * Respects `offlineMode` and `downloadWifiOnly`, skips profiles with an active full scan,
+     * and stops cleanly on HTTP 429 / quota exhaustion.
+     */
+    suspend fun repairMissingDurations(profileId: String): Int {
+        val profile = profileStore.byId(profileId) ?: return 0
+        if (profile.type != BackendType.GOOGLE_DRIVE || !profile.enabled) return 0
+        if (activeJobs[profileId]?.isActive == true) return 0
+
+        val currentSettings = runCatching {
+            settingsStore.flow.first()
+        }.getOrNull()
+        if (currentSettings?.offlineMode == true) return 0
+        val wifiOnly = currentSettings?.downloadWifiOnly ?: true
+        if (wifiOnly && isNetworkMetered()) return 0
+
+        val job = currentCoroutineContext()[Job]
+        if (job != null && activeRepairJobs.putIfAbsent(profileId, job) != null) {
+            return 0
+        }
+        return try {
+            val missing = driveTrackDao.zeroDurationTracksForProfile(profileId)
+            if (missing.isEmpty()) return 0
+
+            val semaphore = Semaphore(RANGE_CONCURRENCY)
+            val repaired = AtomicInteger(0)
+            var quotaExhausted = false
+
+            for (chunk in missing.chunked(UPSERT_BATCH_SIZE)) {
+                if (!currentCoroutineContext().isActive || quotaExhausted) break
+                val results = coroutineScope {
+                    chunk.map { row ->
+                        async {
+                            if (quotaExhausted) return@async false
+                            semaphore.withPermit {
+                                if (!currentCoroutineContext().isActive || quotaExhausted) return@withPermit false
+                                val read = driveRangeReader.readTrackMetadata(
+                                    profileId = profileId,
+                                    fileId = row.driveFileId,
+                                    fileName = row.title,
+                                    fileSizeBytes = row.sizeBytes,
+                                    extractCoverArt = row.coverArtId == null,
+                                )
+                                val status = read.httpStatusCode
+                                val isRateLimited = status == 429 ||
+                                    (status == 403 && !read.retryAfterHeader.isNullOrBlank())
+                                if (isRateLimited) {
+                                    quotaExhausted = true
+                                    return@withPermit false
+                                }
+                                val dur = read.metadata.durationSec
+                                if (dur > 0) {
+                                    if (trackDurationBackfill != null) {
+                                        trackDurationBackfill.backfill(row.songId, dur)
+                                    } else {
+                                        driveTrackDao.updateDurationIfZero(row.songId, dur)
+                                    }
+                                    repaired.incrementAndGet()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                if (results.isEmpty()) break
+            }
+            repaired.get()
+        } finally {
+            if (job != null) activeRepairJobs.remove(profileId, job)
         }
     }
 
@@ -399,6 +494,15 @@ class DriveLibraryIndexer internal constructor(
             }
             if (entities.isNotEmpty()) {
                 driveTrackDao.upsertAll(entities)
+                val backfill = trackDurationBackfill
+                if (backfill != null) {
+                    for (entity in entities) {
+                        val prev = existingByFileId[entity.driveFileId]
+                        if ((prev == null || prev.durationSec <= 0) && entity.durationSec > 0) {
+                            backfill.backfill(entity.songId, entity.durationSec)
+                        }
+                    }
+                }
             }
 
             val doneSoFar = processedCount.addAndGet(entities.size).coerceAtMost(totalCount)

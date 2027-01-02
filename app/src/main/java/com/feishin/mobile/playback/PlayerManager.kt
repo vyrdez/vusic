@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -83,7 +84,7 @@ class PlayerManager @Inject constructor(
     private val network: com.feishin.mobile.data.network.NetworkMonitor,
     private val prefetch: PrefetchManager,
     private val cachedTracks: com.feishin.mobile.data.cache.CachedTrackStore,
-    private val driveTrackDao: com.feishin.mobile.data.db.DriveTrackDao,
+    private val trackDurationBackfill: com.feishin.mobile.data.cache.TrackDurationBackfill,
     private val streamCache: androidx.media3.datasource.cache.SimpleCache,
     private val messenger: com.feishin.mobile.ui.components.UiMessenger,
 ) {
@@ -238,11 +239,17 @@ class PlayerManager @Inject constructor(
         if (sec <= 0) return
         _current.value = track.copy(durationSec = sec)
         val songId = track.id
-        scope.launch(Dispatchers.IO) {
-            runCatching { cachedTracks.backfillDuration(songId, sec) }
-            if (GlobalId.profileIdOrNull(songId) != null) {
-                runCatching { driveTrackDao.updateDurationIfZero(songId, sec) }
+        _queue.update { items ->
+            items.map { item ->
+                if (item.song.id == songId && item.song.durationSec <= 0) {
+                    item.copy(song = item.song.copy(durationSec = sec))
+                } else {
+                    item
+                }
             }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching { trackDurationBackfill.backfill(songId, sec) }
         }
     }
 
@@ -268,6 +275,7 @@ class PlayerManager @Inject constructor(
                 syncQueueFromController(p)
             }
             syncCurrentFromPlayer(p, p.currentMediaItem)
+            maybeBackfillDuration(p)
         }
 
         override fun onPositionDiscontinuity(
@@ -459,6 +467,7 @@ class PlayerManager @Inject constructor(
                         syncQueueFromController(c)
                     }
                     syncCurrentFromPlayer(c, c.currentMediaItem)
+                    maybeBackfillDuration(c)
                 }
 
                 override fun onPositionDiscontinuity(

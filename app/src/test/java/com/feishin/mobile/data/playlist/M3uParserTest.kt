@@ -299,6 +299,8 @@ class M3uParserTest {
     ) : DriveTrackDao {
         override suspend fun allIdsAndModTimes(profileId: String): List<DriveFileModTime> = emptyList()
         override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
+        override suspend fun zeroDurationTracksForProfile(profileId: String): List<DriveTrackEntity> = emptyList()
+        override suspend fun tracksByIds(songIds: List<String>): List<DriveTrackEntity> = emptyList()
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) = Unit
         override suspend fun deleteByIds(songIds: List<String>) = Unit
         override suspend fun clearProfile(profileId: String) = Unit
@@ -367,6 +369,12 @@ class M3uParserTest {
             tracksFlow.map { list -> list.filter { it.playlistId == playlistId }.sortedWith(compareBy({ it.position }, { it.entryId })) }
         override suspend fun allTracks(): List<LocalPlaylistTrackEntity> =
             tracks.sortedWith(compareBy({ it.playlistId }, { it.position }, { it.entryId }))
+        override suspend fun entriesByTrackId(trackId: String): List<LocalPlaylistTrackEntity> =
+            tracks.filter { it.trackId == trackId }
+        override suspend fun updateTrackJson(entryId: Long, trackJson: String) {
+            val idx = tracks.indexOfFirst { it.entryId == entryId }
+            if (idx >= 0) tracks[idx] = tracks[idx].copy(trackJson = trackJson)
+        }
         override suspend fun maxPosition(playlistId: String): Int =
             tracks.filter { it.playlistId == playlistId }.maxOfOrNull { it.position } ?: -1
         override suspend fun trackCount(playlistId: String): Int =

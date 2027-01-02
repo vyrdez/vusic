@@ -272,6 +272,8 @@ class DriveLyricsRepositoryTest {
         override suspend fun embeddedLyrics(songId: String): String? = lyricsBySongId[songId]
         override suspend fun allIdsAndModTimes(profileId: String): List<DriveFileModTime> = emptyList()
         override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
+        override suspend fun zeroDurationTracksForProfile(profileId: String): List<DriveTrackEntity> = emptyList()
+        override suspend fun tracksByIds(songIds: List<String>): List<DriveTrackEntity> = emptyList()
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) = Unit
         override suspend fun deleteByIds(songIds: List<String>) = Unit
         override suspend fun clearProfile(profileId: String) = Unit

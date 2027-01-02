@@ -101,6 +101,12 @@ interface DriveTrackDao {
     @Query("UPDATE drive_tracks SET durationSec = :durationSec WHERE songId = :songId AND durationSec <= 0")
     suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int
 
+    @Query("SELECT * FROM drive_tracks WHERE profileId = :profileId AND durationSec <= 0")
+    suspend fun zeroDurationTracksForProfile(profileId: String): List<DriveTrackEntity>
+
+    @Query("SELECT * FROM drive_tracks WHERE songId IN (:songIds)")
+    suspend fun tracksByIds(songIds: List<String>): List<DriveTrackEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(tracks: List<DriveTrackEntity>)
 
@@ -329,6 +335,12 @@ interface LocalPlaylistDao {
 
     @Query("SELECT * FROM local_playlist_tracks ORDER BY playlistId ASC, position ASC, entryId ASC")
     suspend fun allTracks(): List<LocalPlaylistTrackEntity>
+
+    @Query("SELECT * FROM local_playlist_tracks WHERE trackId = :trackId")
+    suspend fun entriesByTrackId(trackId: String): List<LocalPlaylistTrackEntity>
+
+    @Query("UPDATE local_playlist_tracks SET trackJson = :trackJson WHERE entryId = :entryId")
+    suspend fun updateTrackJson(entryId: Long, trackJson: String)
 
     @Query("SELECT COALESCE(MAX(position), -1) FROM local_playlist_tracks WHERE playlistId = :playlistId")
     suspend fun maxPosition(playlistId: String): Int

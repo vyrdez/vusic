@@ -153,6 +153,9 @@ interface DownloadDao {
     @Query("SELECT songId FROM downloads WHERE status = 'COMPLETED'")
     suspend fun completedIds(): List<String>
 
+    @Query("UPDATE downloads SET durationSec = :durationSec WHERE songId = :songId AND durationSec <= 0")
+    suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(track: DownloadEntity)
 

@@ -557,6 +557,8 @@ class LocalHistoryMixTest {
             }
 
         override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
+        override suspend fun zeroDurationTracksForProfile(profileId: String): List<DriveTrackEntity> = emptyList()
+        override suspend fun tracksByIds(songIds: List<String>): List<DriveTrackEntity> = emptyList()
 
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) {
             tracks.forEach { rows[it.songId] = it }

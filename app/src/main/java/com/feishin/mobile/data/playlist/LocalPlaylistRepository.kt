@@ -2,6 +2,7 @@ package com.feishin.mobile.data.playlist
 
 import com.feishin.mobile.core.common.GlobalId
 import com.feishin.mobile.data.auth.ProfileStore
+import com.feishin.mobile.data.db.DriveTrackDao
 import com.feishin.mobile.data.db.LocalPlaylistDao
 import com.feishin.mobile.data.db.LocalPlaylistEntity
 import com.feishin.mobile.data.db.LocalPlaylistTrackEntity
@@ -42,11 +43,13 @@ class LocalPlaylistRepository @Inject constructor(
     private val dao: LocalPlaylistDao,
     private val profileStore: ProfileStore,
     json: Json,
+    private val driveTrackDao: DriveTrackDao?,
 ) {
     internal constructor(
         dao: LocalPlaylistDao,
         profileStore: ProfileStore,
-    ) : this(dao = dao, profileStore = profileStore, json = DEFAULT_JSON)
+        driveTrackDao: DriveTrackDao? = null,
+    ) : this(dao = dao, profileStore = profileStore, json = DEFAULT_JSON, driveTrackDao = driveTrackDao)
 
     private val safeJson = Json(json) {
         ignoreUnknownKeys = true
@@ -55,24 +58,29 @@ class LocalPlaylistRepository @Inject constructor(
     suspend fun allPlaylists(): List<Playlist> = withContext(Dispatchers.IO) {
         val headers = dao.allPlaylists()
         if (headers.isEmpty()) return@withContext emptyList()
-        val tracksByPlaylist = dao.allTracks().groupBy { it.playlistId }
+        val allRows = dao.allTracks()
+        val tracksByPlaylist = allRows.groupBy { it.playlistId }
+        val durationMap = lookupDriveDurations(allRows)
         headers.map { header ->
-            val tracks = decodeTracks(tracksByPlaylist[header.playlistId].orEmpty())
+            val tracks = decodeTracks(tracksByPlaylist[header.playlistId].orEmpty(), durationMap)
             toDomainPlaylist(header, tracks)
         }
     }
 
     suspend fun playlist(playlistId: String): Pair<Playlist, List<Track>>? = withContext(Dispatchers.IO) {
         val header = dao.playlistById(playlistId) ?: return@withContext null
-        val tracks = decodeTracks(dao.tracksForPlaylist(playlistId))
+        val rows = dao.tracksForPlaylist(playlistId)
+        val durationMap = lookupDriveDurations(rows)
+        val tracks = decodeTracks(rows, durationMap)
         toDomainPlaylist(header, tracks) to tracks
     }
 
     suspend fun playlistEntries(playlistId: String): List<LocalPlaylistEntry> = withContext(Dispatchers.IO) {
         val rows = dao.tracksForPlaylist(playlistId)
+        val durationMap = lookupDriveDurations(rows)
         val activeIds = activeProfileIdSet()
         rows.mapNotNull { row ->
-            val track = decodeTrack(row.trackJson) ?: return@mapNotNull null
+            val track = decodeAndEnrichTrack(row, durationMap) ?: return@mapNotNull null
             LocalPlaylistEntry(
                 entryId = row.entryId,
                 position = row.position,
@@ -80,6 +88,21 @@ class LocalPlaylistRepository @Inject constructor(
                 isSourceAvailable = isTrackSourceAvailable(track, activeIds),
             )
         }
+    }
+
+    /** Backfills a newly discovered positive duration into any `0:00` snapshot rows for [songId]. */
+    suspend fun backfillTrackDuration(songId: String, durationSec: Int): Int = withContext(Dispatchers.IO) {
+        if (songId.isBlank() || durationSec <= 0) return@withContext 0
+        var updated = 0
+        for (row in dao.entriesByTrackId(songId)) {
+            val decoded = decodeTrack(row.trackJson) ?: continue
+            if (decoded.durationSec <= 0) {
+                val fixed = decoded.copy(durationSec = durationSec)
+                dao.updateTrackJson(row.entryId, safeJson.encodeToString(Track.serializer(), fixed))
+                updated++
+            }
+        }
+        updated
     }
 
     suspend fun createPlaylist(
@@ -341,8 +364,43 @@ class LocalPlaylistRepository @Inject constructor(
             coverArt = encodeCoverArtMarker(extractCoverArtIds(tracks)),
         )
 
-    private fun decodeTracks(entities: List<LocalPlaylistTrackEntity>): List<Track> =
-        entities.mapNotNull { decodeTrack(it.trackJson) }
+    private suspend fun lookupDriveDurations(entities: List<LocalPlaylistTrackEntity>): Map<String, Int> {
+        val driveDao = driveTrackDao ?: return emptyMap()
+        val missingIds = entities.asSequence()
+            .filter { row ->
+                val decoded = decodeTrack(row.trackJson)
+                decoded != null && decoded.durationSec <= 0
+            }
+            .map { it.trackId }
+            .distinct()
+            .toList()
+        if (missingIds.isEmpty()) return emptyMap()
+        val result = HashMap<String, Int>()
+        for (chunk in missingIds.chunked(SQLITE_BIND_CHUNK)) {
+            for (row in runCatching { driveDao.tracksByIds(chunk) }.getOrDefault(emptyList())) {
+                if (row.durationSec > 0) result[row.songId] = row.durationSec
+            }
+        }
+        return result
+    }
+
+    private suspend fun decodeTracks(
+        entities: List<LocalPlaylistTrackEntity>,
+        durationMap: Map<String, Int> = emptyMap(),
+    ): List<Track> = entities.mapNotNull { decodeAndEnrichTrack(it, durationMap) }
+
+    private suspend fun decodeAndEnrichTrack(
+        entity: LocalPlaylistTrackEntity,
+        durationMap: Map<String, Int>,
+    ): Track? {
+        val track = decodeTrack(entity.trackJson) ?: return null
+        if (track.durationSec > 0) return track
+        val found = durationMap[entity.trackId] ?: return track
+        if (found <= 0) return track
+        val fixed = track.copy(durationSec = found)
+        runCatching { dao.updateTrackJson(entity.entryId, safeJson.encodeToString(Track.serializer(), fixed)) }
+        return fixed
+    }
 
     private fun decodeTrack(trackJson: String): Track? =
         runCatching { safeJson.decodeFromString(Track.serializer(), trackJson) }.getOrNull()
@@ -350,6 +408,7 @@ class LocalPlaylistRepository @Inject constructor(
     companion object {
         private const val DEFAULT_PLAYLIST_NAME = "Untitled playlist"
         private const val MAX_COLLAGE_COVERS = 4
+        private const val SQLITE_BIND_CHUNK = 500
 
         internal val DEFAULT_JSON: Json = Json {
             ignoreUnknownKeys = true

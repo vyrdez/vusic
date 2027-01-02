@@ -323,6 +323,194 @@ class DriveTagParserTest {
         assertEquals(142, parsed!!.durationSec)
     }
 
+    @Test
+    fun `id3v2_4 footer flag skips 10-byte footer before mpeg header`() {
+        val mpegFrame = cbrMp3Frame128kbps()
+        val payloadSize = 16
+        val header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+            4, 0, 0x10, // footer flag set
+        ) + synchsafe32(payloadSize)
+        val body = ByteArray(payloadSize)
+        val footer = "3DI".toByteArray(StandardCharsets.ISO_8859_1) + byteArrayOf(4, 0, 0x10) + synchsafe32(payloadSize)
+        val totalTagSpan = header.size + body.size + footer.size
+        val fileSize = totalTagSpan.toLong() + 160_000L // 10s @ 128kbps
+        val buf = header + body + footer + mpegFrame
+
+        val info = DriveTagParser.inspectId3v2Header(buf)
+        assertNotNull(info)
+        assertEquals(totalTagSpan.toLong(), info!!.totalTagSpanBytes)
+
+        val parsed = DriveTagParser.parseId3v2(buf, fileSizeBytes = fileSize)
+        assertNotNull(parsed)
+        assertEquals(10, parsed!!.tags.durationSec)
+    }
+
+    @Test
+    fun `id3v2_2 header skips v2_2 tag body and parses mpeg duration`() {
+        val header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+            2, 0, 0,
+        ) + synchsafe32(12)
+        val buf = header + ByteArray(12) + cbrMp3Frame128kbps()
+        val fileSize = 10L + 12L + 320_000L // 20s @ 128kbps
+
+        val parsed = DriveTagParser.parseId3v2(buf, fileSizeBytes = fileSize)
+        assertNotNull(parsed)
+        assertEquals(20, parsed!!.tags.durationSec)
+    }
+
+    @Test
+    fun `id3v2-prefixed flac extracts duration via DriveRangeReader seek`() = runTest {
+        // Fake ID3v2.4 header spanning 70 KB (> initial 64 KB buffer) followed by fLaC STREAMINFO
+        val tagSize = 70_000
+        val id3Header = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, 0) +
+            synchsafe32(tagSize)
+        val streamInfo = ByteArray(34).apply {
+            // 44100 Hz (20-bit starting at byte 10)
+            this[10] = 0x0A
+            this[11] = 0xC4.toByte()
+            this[12] = 0x40
+            // totalSamples = 44100 * 185 = 8_158_500 (0x00007C7D14)
+            val totalSamples = 44_100L * 185L
+            this[13] = ((totalSamples ushr 32) and 0x0F).toByte()
+            this[14] = ((totalSamples ushr 24) and 0xFF).toByte()
+            this[15] = ((totalSamples ushr 16) and 0xFF).toByte()
+            this[16] = ((totalSamples ushr 8) and 0xFF).toByte()
+            this[17] = (totalSamples and 0xFF).toByte()
+        }
+        val flacHeader = "fLaC".toByteArray(StandardCharsets.ISO_8859_1) +
+            byteArrayOf(0x80.toByte(), 0x00, 0x00, 34) + streamInfo
+        val fileBytes = id3Header + ByteArray(tagSize) + flacHeader + ByteArray(2048)
+
+        val localServer = MockWebServer()
+        localServer.start()
+        try {
+            localServer.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(request.getHeader("Range").orEmpty())
+                        ?: return MockResponse().setResponseCode(400)
+                    val s = m.groupValues[1].toLong()
+                    val e = minOf(m.groupValues[2].toLong(), fileBytes.size.toLong() - 1L)
+                    val slice = fileBytes.copyOfRange(s.toInt(), e.toInt() + 1)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .addHeader("Content-Range", "bytes $s-$e/${fileBytes.size}")
+                        .setBody(Buffer().write(slice))
+                }
+            }
+            val reader = DriveRangeReader(
+                client = OkHttpClient(),
+                coversDirProvider = { coversDir },
+                transcoder = DriveCoverTranscoder { _, _ -> null },
+                fileUrlBuilder = { localServer.url("/file/$it").toString() },
+            )
+            val result = reader.readTrackMetadata(
+                profileId = "gd1",
+                fileId = "flac-id3",
+                fileName = "song.flac",
+                fileSizeBytes = fileBytes.size.toLong(),
+                extractCoverArt = false,
+            )
+            assertEquals(185, result.metadata.durationSec)
+        } finally {
+            localServer.shutdown()
+        }
+    }
+
+    @Test
+    fun `wav container parses duration from fmt byteRate and data size`() {
+        val sampleRate = 44100
+        val byteRate = sampleRate * 2 * 2 // 176400 B/s
+        val dataSize = byteRate * 95 // 95s
+        val fmtChunk = "fmt ".toByteArray(StandardCharsets.ISO_8859_1) +
+            int32LE(16) +
+            byteArrayOf(1, 0, 2, 0) +
+            int32LE(sampleRate) +
+            int32LE(byteRate) +
+            byteArrayOf(4, 0, 16, 0)
+        val dataHeader = "data".toByteArray(StandardCharsets.ISO_8859_1) + int32LE(dataSize)
+        val wav = "RIFF".toByteArray(StandardCharsets.ISO_8859_1) +
+            int32LE(36 + dataSize) +
+            "WAVE".toByteArray(StandardCharsets.ISO_8859_1) +
+            fmtChunk + dataHeader + ByteArray(64)
+
+        val parsed = DriveTagParser.parseWav(wav, fileSizeBytes = 44L + dataSize.toLong())
+        assertNotNull(parsed)
+        assertEquals(95, parsed!!.durationSec)
+    }
+
+    @Test
+    fun `aiff container parses 80-bit extended sample rate and duration`() {
+        // 44100.0 in IEEE 754 80-bit extended: exp = 16383 + 15 = 0x400E, mantissa = 0xAC44000000000000
+        val sr80 = byteArrayOf(0x40, 0x0E, 0xAC.toByte(), 0x44, 0, 0, 0, 0, 0, 0)
+        val numFrames = 44100L * 123L
+        val commPayload = ByteArray(18).apply {
+            this[0] = 0; this[1] = 2 // 2 channels
+            putUint32BE(this, 2, numFrames)
+            this[6] = 0; this[7] = 16 // 16-bit
+            sr80.copyInto(this, 8)
+        }
+        val aiff = "FORM".toByteArray(StandardCharsets.ISO_8859_1) +
+            byteArrayOf(0, 0, 0, 30) +
+            "AIFF".toByteArray(StandardCharsets.ISO_8859_1) +
+            "COMM".toByteArray(StandardCharsets.ISO_8859_1) +
+            byteArrayOf(0, 0, 0, 18) + commPayload
+
+        val parsed = DriveTagParser.parseAiff(aiff, fileSizeBytes = 10_000_000L)
+        assertNotNull(parsed)
+        assertEquals(123, parsed!!.durationSec)
+    }
+
+    @Test
+    fun `adts aac raw stream estimates duration from consecutive frames`() {
+        // 44100 Hz (idx 4), frameLen = 372 bytes -> avg = 372; 4 frames in buffer
+        val frame = adtsFrame(sampleRateIdx = 4, frameLen = 372)
+        val buf = frame + frame + frame + frame
+        // Target ~100s: estFrames = 100 * 44100 / 1024 = 4306.64 -> fileSize ~= 4307 * 372
+        val fileSize = 4307L * 372L
+        val parsed = DriveTagParser.parseRawMpegAudioAtOffset(buf, audioStartFileOffset = 0L, fileSizeBytes = fileSize)
+        assertNotNull(parsed)
+        assertEquals(100, parsed!!.durationSec)
+    }
+
+    @Test
+    fun `mp4 mvhd v0 unknown 0xFFFFFFFF sentinel falls back to mdhd`() {
+        val mvhd = mp4Box(
+            "mvhd",
+            ByteArray(24).apply {
+                this[0] = 0
+                putUint32BE(this, 12, 1_000L)
+                putUint32BE(this, 16, 0xFFFFFFFFL) // unknown sentinel
+            },
+        )
+        val mdhd = mp4Box(
+            "mdhd",
+            ByteArray(24).apply {
+                this[0] = 0
+                putUint32BE(this, 12, 48_000L)
+                putUint32BE(this, 16, 48_000L * 207L)
+            },
+        )
+        val moov = mp4Box("moov", mvhd + mp4Box("trak", mp4Box("mdia", mdhd)))
+        val parsed = DriveTagParser.parseMp4Moov(moov, moovFileOffset = 0L, fileSizeBytes = 5_000_000L)
+        assertNotNull(parsed)
+        assertEquals(207, parsed!!.durationSec)
+    }
+
+    private fun cbrMp3Frame128kbps(): ByteArray =
+        byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00)
+
+    private fun adtsFrame(sampleRateIdx: Int, frameLen: Int): ByteArray = ByteArray(frameLen).apply {
+        this[0] = 0xFF.toByte()
+        this[1] = 0xF1.toByte() // MPEG-4 ADTS, no CRC
+        this[2] = (0x40 or ((sampleRateIdx and 0x0F) shl 2)).toByte() // AAC-LC
+        this[3] = (0x80 or ((frameLen ushr 11) and 0x03)).toByte()
+        this[4] = ((frameLen ushr 3) and 0xFF).toByte()
+        this[5] = (((frameLen and 0x07) shl 5) or 0x1F).toByte()
+        this[6] = 0xFC.toByte()
+    }
+
     // --- Helpers ---
 
     private fun createReader() = DriveRangeReader(

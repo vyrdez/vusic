@@ -254,15 +254,24 @@ class DriveRangeReader internal constructor(
             if (parsed != null && parsed.durationSec == 0 && effectiveFileSize > 0L) {
                 val streamInfo = DriveTagParser.inspectOggStreamInfo(initialBytes)
                 if (streamInfo != null) {
-                    val tailBytes = if (effectiveFileSize <= initialBytes.size.toLong()) {
-                        initialBytes
+                    val granulePos = if (effectiveFileSize <= initialBytes.size.toLong()) {
+                        DriveTagParser.extractOggLastGranulePosition(initialBytes)
                     } else {
-                        val tailStart = (effectiveFileSize - 65_536L).coerceAtLeast(0L)
-                        runCatching {
-                            fetchRange(profileId, fileId, tailStart, effectiveFileSize - 1L).bytes
+                        val tail64Start = (effectiveFileSize - 65_536L).coerceAtLeast(0L)
+                        val tail64 = runCatching {
+                            fetchRange(profileId, fileId, tail64Start, effectiveFileSize - 1L).bytes
                         }.getOrNull()
+                        tail64?.let { DriveTagParser.extractOggLastGranulePosition(it) }
+                            ?: if (effectiveFileSize > 65_536L) {
+                                val tail128Start = (effectiveFileSize - 131_072L).coerceAtLeast(0L)
+                                val tail128 = runCatching {
+                                    fetchRange(profileId, fileId, tail128Start, effectiveFileSize - 1L).bytes
+                                }.getOrNull()
+                                tail128?.let { DriveTagParser.extractOggLastGranulePosition(it) }
+                            } else {
+                                null
+                            }
                     }
-                    val granulePos = tailBytes?.let { DriveTagParser.extractOggLastGranulePosition(it) }
                     if (granulePos != null && granulePos > 0L) {
                         val dur = DriveTagParser.computeOggDurationSec(streamInfo, granulePos)
                         if (dur > 0) {
@@ -281,6 +290,38 @@ class DriveRangeReader internal constructor(
             val lyrics = parsed?.lyrics ?: EmbeddedLyricsExtractor.extract(ByteArrayInputStream(initialBytes))
             return TagExtractionOutput(
                 parsed = parsed?.copy(lyrics = lyrics),
+                inMemoryBuffers = listOf(0L to initialBytes),
+            )
+        }
+
+        if (initialBytes.size >= 12 &&
+            initialBytes[0] == 'R'.code.toByte() &&
+            initialBytes[1] == 'I'.code.toByte() &&
+            initialBytes[2] == 'F'.code.toByte() &&
+            initialBytes[3] == 'F'.code.toByte() &&
+            initialBytes[8] == 'W'.code.toByte() &&
+            initialBytes[9] == 'A'.code.toByte() &&
+            initialBytes[10] == 'V'.code.toByte() &&
+            initialBytes[11] == 'E'.code.toByte()
+        ) {
+            return TagExtractionOutput(
+                parsed = DriveTagParser.parseWav(initialBytes, effectiveFileSize),
+                inMemoryBuffers = listOf(0L to initialBytes),
+            )
+        }
+
+        if (initialBytes.size >= 12 &&
+            initialBytes[0] == 'F'.code.toByte() &&
+            initialBytes[1] == 'O'.code.toByte() &&
+            initialBytes[2] == 'R'.code.toByte() &&
+            initialBytes[3] == 'M'.code.toByte() &&
+            initialBytes[8] == 'A'.code.toByte() &&
+            initialBytes[9] == 'I'.code.toByte() &&
+            initialBytes[10] == 'F'.code.toByte() &&
+            (initialBytes[11] == 'F'.code.toByte() || initialBytes[11] == 'C'.code.toByte())
+        ) {
+            return TagExtractionOutput(
+                parsed = DriveTagParser.parseAiff(initialBytes, effectiveFileSize),
                 inMemoryBuffers = listOf(0L to initialBytes),
             )
         }
@@ -305,7 +346,7 @@ class DriveRangeReader internal constructor(
         if (header.totalTagSpanBytes > initialBytes.size.toLong() &&
             effectiveFileSize > initialBytes.size.toLong()
         ) {
-            val expandedEnd = minOf(header.tagSize.toLong() + 9L, MAX_ID3V2_EXPAND_END, effectiveFileSize - 1L)
+            val expandedEnd = minOf(header.totalTagSpanBytes + 8191L, MAX_ID3V2_EXPAND_END, effectiveFileSize - 1L)
             if (expandedEnd >= initialBytes.size.toLong()) {
                 val expanded = runCatching {
                     fetchRange(profileId, fileId, 0L, expandedEnd).bytes
@@ -367,13 +408,27 @@ class DriveRangeReader internal constructor(
                     fetchRange(profileId, fileId, audioStart, audioEnd).bytes
                 }.getOrNull()
                 if (audioBytes != null && audioBytes.isNotEmpty()) {
-                    val mpegTags = DriveTagParser.parseRawMpegAudioAtOffset(
-                        buffer = audioBytes,
-                        audioStartFileOffset = audioStart,
-                        fileSizeBytes = effectiveFileSize,
-                    )
-                    if (mpegTags != null) {
-                        tags = mergeTags(tags, mpegTags, effectiveFileSize)
+                    val audioParsed = if (audioBytes.size >= 4 &&
+                        audioBytes[0] == 'f'.code.toByte() &&
+                        audioBytes[1] == 'L'.code.toByte() &&
+                        audioBytes[2] == 'a'.code.toByte() &&
+                        audioBytes[3] == 'C'.code.toByte()
+                    ) {
+                        DriveTagParser.parseFlacBlocks(
+                            buffer = audioBytes,
+                            baseOffset = audioStart,
+                            fileSizeBytes = effectiveFileSize,
+                            expectHeader = true,
+                        )?.tags
+                    } else {
+                        DriveTagParser.parseRawMpegAudioAtOffset(
+                            buffer = audioBytes,
+                            audioStartFileOffset = audioStart,
+                            fileSizeBytes = effectiveFileSize,
+                        )
+                    }
+                    if (audioParsed != null) {
+                        tags = mergeTags(tags, audioParsed, effectiveFileSize)
                     }
                 }
             }

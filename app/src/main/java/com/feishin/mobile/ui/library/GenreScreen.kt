@@ -6,7 +6,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.feishin.mobile.ui.components.VusicPullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -55,11 +55,12 @@ class GenreViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
+            val previous = (_ui.value as? UiState.Data)?.value
             _refreshing.value = true
-            _ui.value = UiState.Loading
+            if (previous == null) _ui.value = UiState.Loading
             _ui.value = when (val r = repo.albumList("byGenre", 100, 0, genre)) {
                 is Result.Ok -> if (r.value.isEmpty()) UiState.Empty else UiState.Data(r.value)
-                is Result.Err -> UiState.Error(r.message)
+                is Result.Err -> if (previous != null) UiState.Data(previous) else UiState.Error(r.message)
             }
             _refreshing.value = false
         }
@@ -74,8 +75,9 @@ fun GenreScreen(
     onAlbum: (String) -> Unit,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    PullToRefreshBox(
-        isRefreshing = ui is UiState.Loading,
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    VusicPullToRefreshBox(
+        isRefreshing = refreshing,
         onRefresh = vm::refresh,
         modifier = Modifier.fillMaxSize(),
     ) {

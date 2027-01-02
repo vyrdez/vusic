@@ -70,9 +70,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.feishin.mobile.ui.components.VusicPullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1354,26 +1352,11 @@ internal fun LibraryPullToRefreshContent(
         return
     }
     key(tab) {
-        val state = rememberPullToRefreshState()
-        LaunchedEffect(isRefreshing) {
-            if (!isRefreshing) {
-                state.animateToHidden()
-            }
-        }
-        PullToRefreshBox(
+        VusicPullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
-            state = state,
+            indicatorTag = LIBRARY_PTR_INDICATOR_TAG,
             modifier = modifier.fillMaxSize(),
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = state,
-                    isRefreshing = isRefreshing,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .testTag(LIBRARY_PTR_INDICATOR_TAG),
-                )
-            },
         ) {
             Box(Modifier.fillMaxSize()) {
                 content()

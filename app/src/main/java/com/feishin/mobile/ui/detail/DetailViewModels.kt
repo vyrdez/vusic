@@ -49,6 +49,25 @@ class AlbumDetailViewModel @Inject constructor(
                 if (key == MetadataCacheKeys.album(id)) refresh()
             }
         }
+        viewModelScope.launch {
+            playlistEvents.events.collect { e ->
+                if (e is PlaylistEvent.TrackDurationUpdated) {
+                    val cur = (_ui.value as? UiState.Data)?.value ?: return@collect
+                    var changed = false
+                    val patched = cur.tracks.map { t ->
+                        if (t.id == e.songId && t.durationSec <= 0) {
+                            changed = true
+                            t.copy(durationSec = e.durationSec)
+                        } else {
+                            t
+                        }
+                    }
+                    if (changed) {
+                        _ui.value = UiState.Data(cur.copy(tracks = patched, durationSec = patched.sumOf { it.durationSec }))
+                    }
+                }
+            }
+        }
     }
 
     fun refresh() {
@@ -101,6 +120,23 @@ class ArtistDetailViewModel @Inject constructor(
         viewModelScope.launch {
             libraryRefresh.refreshed.collect { key ->
                 if (key == MetadataCacheKeys.artist(id)) refresh()
+            }
+        }
+        viewModelScope.launch {
+            playlistEvents.events.collect { e ->
+                if (e is PlaylistEvent.TrackDurationUpdated) {
+                    val cur = (_topSongs.value as? UiState.Data)?.value ?: return@collect
+                    var changed = false
+                    val patched = cur.map { t ->
+                        if (t.id == e.songId && t.durationSec <= 0) {
+                            changed = true
+                            t.copy(durationSec = e.durationSec)
+                        } else {
+                            t
+                        }
+                    }
+                    if (changed) _topSongs.value = UiState.Data(patched)
+                }
             }
         }
     }
@@ -212,6 +248,21 @@ class PlaylistDetailViewModel @Inject constructor(
                     is PlaylistEvent.FavoritesChanged -> if (isVirtualFavorites) {
                         libraryRefresh.invalidate(MetadataCacheKeys.STARRED)
                         refresh()
+                    }
+                    is PlaylistEvent.TrackDurationUpdated -> {
+                        val cur = (_ui.value as? UiState.Data)?.value ?: return@collect
+                        var changed = false
+                        val patched = cur.tracks.map { t ->
+                            if (t.id == e.songId && t.durationSec <= 0) {
+                                changed = true
+                                t.copy(durationSec = e.durationSec)
+                            } else {
+                                t
+                            }
+                        }
+                        if (changed) {
+                            _ui.value = UiState.Data(cur.copy(tracks = patched, durationSec = patched.sumOf { it.durationSec }))
+                        }
                     }
                 }
             }

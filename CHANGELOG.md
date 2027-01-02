@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.1
+
+### Fixed
+- **Google Drive `0:00` Durations & Cross-Store Live Backfill**:
+  - Added startup background self-heal (`DriveLibraryIndexer.repairMissingDurationsForAllEnabled()`) repairing existing `0:00` `drive_tracks` rows without requiring a manual re-index (respects `offlineMode`, `downloadWifiOnly`, active scans, and HTTP 429).
+  - Added `TrackDurationBackfill` updating `cached_tracks`, `drive_tracks`, `downloads`, and `local_playlist_tracks` JSON snapshots, plus `PlaylistEvent.TrackDurationUpdated` so open Album, Playlist, Artist, Library Songs, Search, and Player Queue screens update immediately without manual refresh.
+  - Enriched `0:00` local playlist snapshots from `drive_tracks` on read (`LocalPlaylistRepository`).
+  - Hardened Drive duration parsers (`DriveTagParser`, `DriveRangeReader`): ID3v2.4 footer (`0x10`), ID3v2.2 MPEG seek, expanded >64 KB ID3v2 fetch including 8 KB of audio, ID3v2-prefixed FLAC (`expectHeader = true`), ADTS AAC, WAV (`RIFF`/`WAVE`), AIFF/AIFC (`FORM`/`AIFF` 80-bit extended sample rate), MP4 v0 `0xFFFFFFFF` unknown sentinel fallback to `mdhd`, and Ogg 64 KB → 128 KB tail granule fallback.
+  - Also triggered `maybeBackfillDuration` on ExoPlayer `onTimelineChanged` for streaming sources whose duration arrives slightly after `STATE_READY`.
+- **Stuck Pull-to-Refresh Indicator Across All Screens**:
+  - Added reusable `VusicPullToRefreshBox` preventing Material3 `1.3.0`'s stuck `↻` arrow when local/fast refreshes complete within a frame (waits for `state.isAnimating` settle, then calls `animateToHidden()` / `snapTo(0f)` without fighting active user drags).
+  - Replaced `PullToRefreshBox` on `AlbumDetailScreen`, `PlaylistDetailScreen`, `ArtistScreen`, `HomeScreen`, `GenreScreen` (also wired to `vm.refreshing` and preserved `UiState.Data` during refresh), and `LibraryScreen`.
+- **Version Bump**: Bumped app version to `1.6.1 (28)`.
+- **Verification**: `1272` unit tests across `161` suites (`0` failures, `0` errors, `0` skipped — `DriveTagParserTest` `14/14`, `DriveLibraryIndexerTest` `10/10`, `LocalPlaylistRepositoryTest` `6/6`, `CachedTrackStoreTest` `3/3`, `TrackDurationBackfillTest` `1/1`), `assembleDebug` & `assembleDebugAndroidTest` green (incl. `VusicPullToRefreshBoxTest`), `0` lint errors (`150` warnings, `2` info), and signed R8 release APKs verified via `apksigner` (`CN=Vusic`): `app-arm64-v8a-release.apk` (`17,674,479` bytes, SHA-256 `FD61E0163D6E24B06914F2779415CE2D3ACCEBB02AE4D4931E9366402E031057`) and `app-x86_64-release.apk` (`17,673,585` bytes, SHA-256 `E6A5D578D0A2404D21DB9A54C2BCE99795430F1F0FDD2844BD12BC3D73B0C2FD`). On-device `VusicPullToRefreshBoxTest` execution was skipped (`0` connected devices; `Sdk\emulator` & `system-images` missing).
+
 ## 1.6.0
 
 ### Fixed

@@ -19,11 +19,12 @@ const val FAVORITE_SONGS_PLAYLIST_ID = "__favorites__"
 sealed interface PlaylistEvent {
     data class TracksAdded(val playlistId: String) : PlaylistEvent
     data object FavoritesChanged : PlaylistEvent
+    data class TrackDurationUpdated(val songId: String, val durationSec: Int) : PlaylistEvent
 }
 
 @Singleton
 class PlaylistEvents @Inject constructor() {
-    private val _events = MutableSharedFlow<PlaylistEvent>(extraBufferCapacity = 16)
+    private val _events = MutableSharedFlow<PlaylistEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<PlaylistEvent> = _events.asSharedFlow()
 
     fun emit(e: PlaylistEvent) {

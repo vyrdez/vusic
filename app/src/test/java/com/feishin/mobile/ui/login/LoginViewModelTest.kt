@@ -1048,6 +1048,8 @@ class LoginViewModelTest {
     private class FakeDriveTrackDao(private val cleared: MutableList<String>) : DriveTrackDao {
         override suspend fun allIdsAndModTimes(profileId: String) = emptyList<DriveFileModTime>()
         override suspend fun updateDurationIfZero(songId: String, durationSec: Int): Int = 0
+        override suspend fun zeroDurationTracksForProfile(profileId: String) = emptyList<DriveTrackEntity>()
+        override suspend fun tracksByIds(songIds: List<String>) = emptyList<DriveTrackEntity>()
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) = Unit
         override suspend fun deleteByIds(songIds: List<String>) = Unit
         override suspend fun clearProfile(profileId: String) { cleared += profileId }

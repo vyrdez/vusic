@@ -270,6 +270,19 @@ class LibraryViewModel @Inject constructor(
                         refresh.invalidate(MetadataCacheKeys.PLAYLISTS)
                         loadPlaylists(silent = true)
                     }
+                    is PlaylistEvent.TrackDurationUpdated -> {
+                        val cur = (_songs.value as? UiState.Data)?.value ?: return@collect
+                        var changed = false
+                        val patched = cur.map { t ->
+                            if (t.id == e.songId && t.durationSec <= 0) {
+                                changed = true
+                                t.copy(durationSec = e.durationSec)
+                            } else {
+                                t
+                            }
+                        }
+                        if (changed) _songs.value = UiState.Data(patched)
+                    }
                 }
             }
         }

@@ -679,6 +679,104 @@ class DriveLibraryIndexerTest {
         assertEquals("Boards of Canada/Geogaddi", h.trackDao.trackById("gd1:f-all-1")?.parentFolderPath)
     }
 
+    @Test
+    fun `repairMissingDurations repairs only zero-duration rows and skips positive rows`() = runTest {
+        val h = createHarness(backgroundScope, driveProfile())
+        val mp3WithDur = buildId3v2Mp3(title = "Fixed", artist = "A", album = "Al", durationSec = 245)
+        h.trackDao.upsertAll(
+            listOf(
+                DriveTrackEntity(
+                    songId = "gd1:zero1",
+                    profileId = "gd1",
+                    driveFileId = "zero1",
+                    title = "Fixed",
+                    artist = "A",
+                    albumArtist = "A",
+                    album = "Al",
+                    albumKey = "gd1:al:1",
+                    artistKey = "gd1:ar:1",
+                    durationSec = 0,
+                    fileName = "Fixed.mp3",
+                    sizeBytes = mp3WithDur.size.toLong(),
+                    tagsParsed = true,
+                ),
+                DriveTrackEntity(
+                    songId = "gd1:ok1",
+                    profileId = "gd1",
+                    driveFileId = "ok1",
+                    title = "AlreadyGood",
+                    artist = "A",
+                    albumArtist = "A",
+                    album = "Al",
+                    albumKey = "gd1:al:1",
+                    artistKey = "gd1:ar:1",
+                    durationSec = 199,
+                    fileName = "AlreadyGood.mp3",
+                    sizeBytes = 1000L,
+                    tagsParsed = true,
+                ),
+            ),
+        )
+        val requestedIds = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                requestedIds += path
+                return if ("zero1" in path) {
+                    rangeResponse(request.getHeader("Range"), mp3WithDur)
+                } else {
+                    MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val repaired = h.indexer.repairMissingDurations("gd1")
+        assertEquals(1, repaired)
+        assertEquals(245, h.trackDao.trackById("gd1:zero1")?.durationSec)
+        assertEquals(199, h.trackDao.trackById("gd1:ok1")?.durationSec)
+        assertTrue(requestedIds.none { "ok1" in it })
+    }
+
+    @Test
+    fun `repairMissingDurations skips when offlineMode is enabled and stops on 429`() = runTest {
+        val h = createHarness(backgroundScope, driveProfile())
+        h.trackDao.upsertAll(
+            listOf(
+                DriveTrackEntity(
+                    songId = "gd1:z1",
+                    profileId = "gd1",
+                    driveFileId = "z1",
+                    title = "T1",
+                    artist = "A",
+                    albumArtist = "A",
+                    album = "Al",
+                    albumKey = "gd1:al:1",
+                    artistKey = "gd1:ar:1",
+                    durationSec = 0,
+                    fileName = "T1.mp3",
+                    sizeBytes = 5000L,
+                    tagsParsed = true,
+                ),
+            ),
+        )
+        h.settingsStore.setOfflineMode(true)
+        var calls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                calls++
+                return MockResponse().setResponseCode(429)
+            }
+        }
+
+        assertEquals(0, h.indexer.repairMissingDurations("gd1"))
+        assertEquals(0, calls)
+
+        h.settingsStore.setOfflineMode(false)
+        assertEquals(0, h.indexer.repairMissingDurations("gd1"))
+        assertEquals(1, calls)
+        assertEquals(0, h.trackDao.trackById("gd1:z1")?.durationSec)
+    }
+
     private fun rangeResponse(rangeHeader: String?, data: ByteArray): MockResponse {
         val match = Regex("""bytes=(\d+)-(\d+)""").matchEntire(rangeHeader.orEmpty())
             ?: return MockResponse().setResponseCode(400)
@@ -762,6 +860,14 @@ class DriveLibraryIndexerTest {
                 rows[songId] = existing.copy(durationSec = durationSec)
                 1
             }
+
+        override suspend fun zeroDurationTracksForProfile(profileId: String): List<DriveTrackEntity> =
+            synchronized(rows) {
+                rows.values.filter { it.profileId == profileId && it.durationSec <= 0 }
+            }
+
+        override suspend fun tracksByIds(songIds: List<String>): List<DriveTrackEntity> =
+            synchronized(rows) { songIds.mapNotNull { rows[it] } }
 
         override suspend fun upsertAll(tracks: List<DriveTrackEntity>) {
             synchronized(rows) {

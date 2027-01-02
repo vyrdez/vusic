@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.feishin.mobile.core.common.Result
 import com.feishin.mobile.core.common.UiState
 import com.feishin.mobile.data.download.DownloadRepository
+import com.feishin.mobile.data.favorites.PlaylistEvent
+import com.feishin.mobile.data.favorites.PlaylistEvents
 import com.feishin.mobile.data.network.NetworkMonitor
 import com.feishin.mobile.data.settings.SettingsStore
 import com.feishin.mobile.domain.model.Album
@@ -38,7 +40,27 @@ class SearchViewModel @Inject constructor(
     private val settings: SettingsStore,
     private val network: NetworkMonitor,
     private val downloads: DownloadRepository,
+    private val playlistEvents: PlaylistEvents,
 ) : ViewModel() {
+    init {
+        viewModelScope.launch {
+            playlistEvents.events.collect { e ->
+                if (e is PlaylistEvent.TrackDurationUpdated) {
+                    val cur = (_ui.value as? UiState.Data)?.value ?: return@collect
+                    var changed = false
+                    val patched = cur.tracks.map { t ->
+                        if (t.id == e.songId && t.durationSec <= 0) {
+                            changed = true
+                            t.copy(durationSec = e.durationSec)
+                        } else {
+                            t
+                        }
+                    }
+                    if (changed) _ui.value = UiState.Data(cur.copy(tracks = patched))
+                }
+            }
+        }
+    }
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 

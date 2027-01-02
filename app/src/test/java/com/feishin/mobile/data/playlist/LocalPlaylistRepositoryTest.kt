@@ -238,6 +238,30 @@ class LocalPlaylistRepositoryTest {
         )
     }
 
+    @Test
+    fun `backfillTrackDuration updates zero-duration snapshot JSON without touching positive entries`() = runTest {
+        val dao = InMemoryLocalPlaylistDao()
+        val store = newProfileStore(backgroundScope, listOf(driveProfile("gd1")))
+        val repo = LocalPlaylistRepository(dao, store)
+        val pl = repo.createPlaylist(
+            name = "Drive Album",
+            tracks = listOf(
+                track("gd1:t1", "Zero", durationSec = 0),
+                track("gd1:t2", "Positive", durationSec = 200),
+            ),
+        )
+
+        val updated = repo.backfillTrackDuration("gd1:t1", 267)
+        assertEquals(1, updated)
+        val unchanged = repo.backfillTrackDuration("gd1:t2", 999)
+        assertEquals(0, unchanged)
+
+        val (header, tracks) = repo.playlist(pl.id)!!
+        assertEquals(267, tracks[0].durationSec)
+        assertEquals(200, tracks[1].durationSec)
+        assertEquals(467, header.durationSec)
+    }
+
     private fun track(
         id: String,
         title: String,
@@ -361,6 +385,15 @@ class LocalPlaylistRepositoryTest {
             tracksFlow.map { list -> list.filter { it.playlistId == playlistId }.sortedWith(compareBy({ it.position }, { it.entryId })) }
         override suspend fun allTracks(): List<LocalPlaylistTrackEntity> =
             tracks.sortedWith(compareBy({ it.playlistId }, { it.position }, { it.entryId }))
+        override suspend fun entriesByTrackId(trackId: String): List<LocalPlaylistTrackEntity> =
+            tracks.filter { it.trackId == trackId }
+        override suspend fun updateTrackJson(entryId: Long, trackJson: String) {
+            val idx = tracks.indexOfFirst { it.entryId == entryId }
+            if (idx >= 0) {
+                tracks[idx] = tracks[idx].copy(trackJson = trackJson)
+                emitFlows()
+            }
+        }
         override suspend fun maxPosition(playlistId: String): Int =
             tracks.filter { it.playlistId == playlistId }.maxOfOrNull { it.position } ?: -1
         override suspend fun trackCount(playlistId: String): Int =

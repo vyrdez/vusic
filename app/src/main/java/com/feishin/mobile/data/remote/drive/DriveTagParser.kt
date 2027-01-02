@@ -35,7 +35,8 @@ data class Id3v2HeaderInfo(
     val flags: Int,
     val tagSize: Int,
 ) {
-    val totalTagSpanBytes: Long get() = 10L + tagSize.toLong()
+    val totalTagSpanBytes: Long
+        get() = 10L + tagSize.toLong() + if (majorVersion == 4 && (flags and 0x10) != 0) 10L else 0L
 }
 
 data class Id3v2ParseResult(
@@ -86,7 +87,7 @@ object DriveTagParser {
             return null
         }
         val major = buffer[3].toInt() and 0xFF
-        if (major !in 3..4) return null
+        if (major !in 2..4) return null
         val b6 = buffer[6].toInt() and 0xFF
         val b7 = buffer[7].toInt() and 0xFF
         val b8 = buffer[8].toInt() and 0xFF
@@ -112,18 +113,25 @@ object DriveTagParser {
         }
 
         val acc = TagAccumulator()
-        val nextFrameOffset = parseId3FramesLoop(
-            buffer = buffer,
-            startPos = pos,
-            limit = tagLimit,
-            baseOffset = 0L,
-            majorVersion = header.majorVersion,
-            acc = acc,
-        )
+        val nextFrameOffset = if (header.majorVersion in 3..4) {
+            parseId3FramesLoop(
+                buffer = buffer,
+                startPos = pos,
+                limit = tagLimit,
+                baseOffset = 0L,
+                majorVersion = header.majorVersion,
+                acc = acc,
+            )
+        } else {
+            null
+        }
 
         val audioStart = id3End.toInt().takeIf { id3End <= buffer.size.toLong() }
         if (audioStart != null && audioStart < buffer.size) {
             parseMpegHeader(buffer, audioStart, fileSizeBytes, id3End, acc)
+            if (acc.durationSec == 0) {
+                parseAdtsAacHeader(buffer, audioStart, fileSizeBytes, id3End, acc)
+            }
         }
 
         return Id3v2ParseResult(
@@ -179,16 +187,105 @@ object DriveTagParser {
     ): ParsedAudioTags? {
         val acc = TagAccumulator()
         parseMpegHeader(buffer, 0, fileSizeBytes, audioStartFileOffset, acc)
+        if (acc.durationSec == 0) {
+            parseAdtsAacHeader(buffer, 0, fileSizeBytes, audioStartFileOffset, acc)
+        }
         return if (acc.durationSec > 0 || acc.bitRateKbps != null) acc.build(fileSizeBytes) else null
+    }
+
+    /**
+     * Parses a WAV (`RIFF....WAVE`) container header to compute duration from `fmt ` byteRate
+     * and the `data` chunk size (falling back to `fileSizeBytes - dataOffset` for streaming sizes).
+     */
+    fun parseWav(buffer: ByteArray, fileSizeBytes: Long = 0L): ParsedAudioTags? {
+        if (buffer.size < 12) return null
+        if (String(buffer, 0, 4, StandardCharsets.ISO_8859_1) != "RIFF" ||
+            String(buffer, 8, 4, StandardCharsets.ISO_8859_1) != "WAVE"
+        ) {
+            return null
+        }
+        var byteRate = 0L
+        var dataSize = 0L
+        var dataOffset = -1L
+        var pos = 12
+        while (pos + 8 <= buffer.size) {
+            val chunkId = String(buffer, pos, 4, StandardCharsets.ISO_8859_1)
+            val chunkSize = readUint32LE(buffer, pos + 4)
+            val payloadStart = pos + 8
+            if (chunkId == "fmt " && payloadStart + 12 <= buffer.size) {
+                byteRate = readUint32LE(buffer, payloadStart + 8)
+            } else if (chunkId == "data") {
+                dataOffset = payloadStart.toLong()
+                dataSize = chunkSize
+                break
+            }
+            val padded = chunkSize + (chunkSize and 1L)
+            val next = payloadStart.toLong() + padded
+            if (next <= pos.toLong() || next > Int.MAX_VALUE.toLong()) break
+            pos = next.toInt()
+        }
+        if (byteRate <= 0L) return null
+        val effectiveDataBytes = when {
+            dataSize > 0L && dataSize != 0xFFFFFFFFL -> dataSize
+            dataOffset >= 0L && fileSizeBytes > dataOffset -> fileSizeBytes - dataOffset
+            fileSizeBytes > 44L -> fileSizeBytes - 44L
+            else -> 0L
+        }
+        if (effectiveDataBytes <= 0L) return null
+        val dur = (effectiveDataBytes / byteRate).toInt()
+        if (dur <= 0) return null
+        return ParsedAudioTags(
+            durationSec = dur,
+            bitRateKbps = ((byteRate * 8L) / 1000L).toInt().takeIf { it > 0 },
+            tagsFound = true,
+        )
+    }
+
+    /**
+     * Parses an AIFF/AIFC (`FORM....AIFF` / `AIFC`) container header to compute duration
+     * from the `COMM` chunk's `numSampleFrames` and 80-bit IEEE 754 extended `sampleRate`.
+     */
+    fun parseAiff(buffer: ByteArray, fileSizeBytes: Long = 0L): ParsedAudioTags? {
+        if (buffer.size < 12) return null
+        if (String(buffer, 0, 4, StandardCharsets.ISO_8859_1) != "FORM") return null
+        val formType = String(buffer, 8, 4, StandardCharsets.ISO_8859_1)
+        if (formType != "AIFF" && formType != "AIFC") return null
+        var pos = 12
+        while (pos + 8 <= buffer.size) {
+            val chunkId = String(buffer, pos, 4, StandardCharsets.ISO_8859_1)
+            val chunkSize = readUint32BE(buffer, pos + 4)
+            val payloadStart = pos + 8
+            if (chunkId == "COMM" && payloadStart + 18 <= buffer.size) {
+                val numSampleFrames = readUint32BE(buffer, payloadStart + 2)
+                val sampleRate = readIeee80Extended(buffer, payloadStart + 8)
+                if (numSampleFrames > 0L && sampleRate > 0.0) {
+                    val dur = (numSampleFrames.toDouble() / sampleRate).toInt()
+                    if (dur > 0) {
+                        return ParsedAudioTags(
+                            durationSec = dur,
+                            bitRateKbps = normalizeBitrate(null, dur, fileSizeBytes),
+                            tagsFound = true,
+                        )
+                    }
+                }
+                return null
+            }
+            val padded = chunkSize + (chunkSize and 1L)
+            val next = payloadStart.toLong() + padded
+            if (next <= pos.toLong() || next > Int.MAX_VALUE.toLong()) break
+            pos = next.toInt()
+        }
+        return null
     }
 
     fun parseFlacBlocks(
         buffer: ByteArray,
         baseOffset: Long = 0L,
         fileSizeBytes: Long = 0L,
+        expectHeader: Boolean = (baseOffset == 0L),
     ): FlacParseResult? {
         var pos = 0
-        if (baseOffset == 0L) {
+        if (expectHeader) {
             if (buffer.size < 4 ||
                 buffer[0] != 'f'.code.toByte() ||
                 buffer[1] != 'L'.code.toByte() ||
@@ -1036,7 +1133,7 @@ object DriveTagParser {
             if (start + 20 > end) return
             val timescale = readUint32BE(data, start + 12)
             val duration = readUint32BE(data, start + 16)
-            if (timescale > 0L && duration > 0L) (duration / timescale).toInt() else 0
+            if (timescale > 0L && duration > 0L && duration != 0xFFFFFFFFL) (duration / timescale).toInt() else 0
         }
         if (sec > 0 && (overwrite || acc.durationSec == 0)) {
             acc.durationSec = sec
@@ -1225,6 +1322,91 @@ object DriveTagParser {
             )
         }
     }
+
+    private fun parseAdtsAacHeader(
+        buffer: ByteArray,
+        startOffset: Int,
+        fileSizeBytes: Long,
+        audioStartFileOffset: Long,
+        acc: TagAccumulator,
+    ) {
+        val audioBytes = if (fileSizeBytes > audioStartFileOffset) {
+            fileSizeBytes - audioStartFileOffset
+        } else {
+            return
+        }
+        val scanLimit = minOf(buffer.size - 7, startOffset + 8192)
+        var pos = startOffset
+        while (pos <= scanLimit) {
+            val frame = readAdtsFrame(buffer, pos)
+            if (frame != null) {
+                val (sampleRate, frameLen) = frame
+                val secondPos = pos + frameLen
+                if (secondPos + 7 <= buffer.size) {
+                    val second = readAdtsFrame(buffer, secondPos)
+                    if (second != null && second.first == sampleRate) {
+                        var totalBytes = frameLen.toLong()
+                        var frames = 1
+                        var cursor = secondPos
+                        while (frames < 8 && cursor + 7 <= buffer.size) {
+                            val next = readAdtsFrame(buffer, cursor) ?: break
+                            if (next.first != sampleRate) break
+                            totalBytes += next.second.toLong()
+                            frames++
+                            cursor += next.second
+                        }
+                        val avgFrameBytes = totalBytes.toDouble() / frames.toDouble()
+                        if (avgFrameBytes > 0.0) {
+                            val estFrames = audioBytes.toDouble() / avgFrameBytes
+                            val dur = ((estFrames * 1024.0) / sampleRate.toDouble()).toInt()
+                            if (dur > 0) {
+                                acc.durationSec = dur
+                                acc.bitRateKbps = normalizeBitrate(null, dur, audioBytes)
+                                return
+                            }
+                        }
+                    }
+                }
+            }
+            pos++
+        }
+    }
+
+    private fun readAdtsFrame(buffer: ByteArray, pos: Int): Pair<Int, Int>? {
+        if (pos + 7 > buffer.size) return null
+        val b0 = buffer[pos].toInt() and 0xFF
+        val b1 = buffer[pos + 1].toInt() and 0xFF
+        if (b0 != 0xFF || (b1 and 0xF6) != 0xF0) return null
+        val b2 = buffer[pos + 2].toInt() and 0xFF
+        val sampleRateIdx = (b2 ushr 2) and 0x0F
+        if (sampleRateIdx !in ADTS_SAMPLE_RATES.indices) return null
+        val b3 = buffer[pos + 3].toInt() and 0xFF
+        val b4 = buffer[pos + 4].toInt() and 0xFF
+        val b5 = buffer[pos + 5].toInt() and 0xFF
+        val frameLen = ((b3 and 0x03) shl 11) or (b4 shl 3) or ((b5 ushr 5) and 0x07)
+        if (frameLen < 7) return null
+        return ADTS_SAMPLE_RATES[sampleRateIdx] to frameLen
+    }
+
+    private fun readIeee80Extended(buf: ByteArray, offset: Int): Double {
+        if (offset + 10 > buf.size) return 0.0
+        val expField = ((buf[offset].toInt() and 0xFF) shl 8) or (buf[offset + 1].toInt() and 0xFF)
+        if ((expField and 0x8000) != 0) return 0.0 // negative sample rate is invalid
+        val exponent = expField and 0x7FFF
+        if (exponent == 0 || exponent == 0x7FFF) return 0.0
+        val mantissa = readUint64BE(buf, offset + 2)
+        // Treat mantissa bits as unsigned 64-bit integer scaled by 2^(exponent - 16383 - 63)
+        val unsignedMantissa = if (mantissa >= 0L) {
+            mantissa.toDouble()
+        } else {
+            (mantissa ushr 1).toDouble() * 2.0 + (mantissa and 1L).toDouble()
+        }
+        return Math.scalb(unsignedMantissa, exponent - 16383 - 63)
+    }
+
+    private val ADTS_SAMPLE_RATES = intArrayOf(
+        96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
+    )
 
     private val MPEG1_L1 = intArrayOf(0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448)
     private val MPEG1_L2 = intArrayOf(0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384)

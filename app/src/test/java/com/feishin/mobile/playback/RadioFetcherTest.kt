@@ -113,6 +113,9 @@ private class FakePlaylistDao(
         entries.filter { it.playlistId == playlistId }
     override fun observeTracksForPlaylist(playlistId: String): Flow<List<LocalPlaylistTrackEntity>> = emptyTracks
     override suspend fun allTracks(): List<LocalPlaylistTrackEntity> = entries
+    override suspend fun entriesByTrackId(trackId: String): List<LocalPlaylistTrackEntity> =
+        entries.filter { it.trackId == trackId }
+    override suspend fun updateTrackJson(entryId: Long, trackJson: String) = Unit
     override suspend fun maxPosition(playlistId: String): Int = -1
     override suspend fun trackCount(playlistId: String): Int = entries.count { it.playlistId == playlistId }
     override suspend fun insertTracks(tracks: List<LocalPlaylistTrackEntity>): List<Long> = emptyList()
